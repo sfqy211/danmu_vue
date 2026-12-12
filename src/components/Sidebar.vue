@@ -116,13 +116,20 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { getStreamers, getSessions, getSessionsTotal, type SessionInfo, type StreamerInfo } from '../api/danmaku';
 import { useDanmakuStore } from '../stores/danmakuStore';
 import { Fold, Expand, Refresh } from '@element-plus/icons-vue';
 
 const store = useDanmakuStore();
 const route = useRoute();
+const router = useRouter();
+
+const getQuerySessionId = (): string => {
+  const raw = route.query.session;
+  if (Array.isArray(raw)) return raw[0] ? String(raw[0]) : '';
+  return raw ? String(raw) : '';
+};
 
 const streamers = ref<StreamerInfo[]>([]);
 const sessions = ref<SessionInfo[]>([]);
@@ -220,6 +227,25 @@ const handleCustomDateChange = async () => {
   await fetchSessions();
 };
 
+const applyQuerySession = () => {
+  const querySessionId = getQuerySessionId();
+  if (!querySessionId) return;
+  const parsedId = Number(querySessionId);
+  if (!Number.isFinite(parsedId) || parsedId <= 0) return;
+
+  activeSessionId.value = querySessionId;
+  if (store.currentSession && store.currentSession.id === parsedId) {
+    return;
+  }
+
+  const found = sessions.value.find(s => s.id === parsedId);
+  if (found) {
+    store.loadSession(found);
+  } else {
+    store.loadSession(parsedId);
+  }
+};
+
 const syncStreamerName = async () => {
   const uid = Array.isArray(route.params.uid) ? route.params.uid[0] : route.params.uid;
   if (!uid) return;
@@ -237,7 +263,11 @@ const syncStreamerName = async () => {
   }
   
   if (selectedStreamer.value !== targetName || !sessions.value.length) {
-    if (store.currentSession && store.currentSession.user_name !== targetName) {
+    const querySessionId = getQuerySessionId();
+    const isMatchingQuerySession = Boolean(
+      querySessionId && store.currentSession && String(store.currentSession.id) === querySessionId
+    );
+    if (store.currentSession && store.currentSession.user_name !== targetName && !isMatchingQuerySession) {
       store.clearSession();
       activeSessionId.value = '';
     }
@@ -247,6 +277,8 @@ const syncStreamerName = async () => {
     customDate.value = null;
     await Promise.all([fetchSessions(), fetchTotalSessions(), updateAvailableYears()]);
   }
+
+  applyQuerySession();
 };
 
 const updateAvailableYears = async () => {
@@ -276,6 +308,10 @@ watch(() => route.params.uid, async () => {
   await syncStreamerName();
 }, { immediate: true });
 
+watch(() => route.query.session, () => {
+  applyQuerySession();
+});
+
 const handleResize = () => {
   isMobile.value = window.innerWidth <= 768;
 };
@@ -283,6 +319,7 @@ const handleResize = () => {
 const handleSelect = (session: SessionInfo) => {
   activeSessionId.value = session.id.toString();
   store.loadSession(session);
+  router.replace({ query: { ...route.query, session: String(session.id) } });
   if (!store.isSidebarCollapsed) {
     store.isSidebarCollapsed = true;
   }

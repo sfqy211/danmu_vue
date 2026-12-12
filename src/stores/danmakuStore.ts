@@ -185,6 +185,19 @@ export const useDanmakuStore = defineStore('danmaku', () => {
       
       // Load ONLY summary by default
       const summaryRes = await getSessionSummary(sessionId);
+
+      // Backfill session metadata when loaded by numeric ID alone (e.g. ?session= deep-link refresh)
+      if (currentSession.value && currentSession.value.id === sessionId && !currentSession.value.start_time && summaryRes.start_time) {
+        currentSession.value = {
+          ...currentSession.value,
+          uid: summaryRes.uid || currentSession.value.uid,
+          room_id: summaryRes.room_id || currentSession.value.room_id,
+          start_time: summaryRes.start_time,
+          end_time: summaryRes.end_time,
+          title: summaryRes.title || currentSession.value.title,
+          user_name: summaryRes.user_name || currentSession.value.user_name
+        };
+      }
       
       // 合并摘要字段，确保保留 gift_summary_json 等顶级字段
       const parsed: any = {

@@ -223,7 +223,7 @@ export const getVup = async (uid: string): Promise<VupInfo> => {
 };
 
 export const getSessions = async (
-  params: { userName?: string; startTime?: number; endTime?: number }
+  params: { userName?: string; roomId?: string; startTime?: number; endTime?: number }
 ) => {
   const res = await api.get<any[]>('/sessions', { params });
   return res.data.map(normalizeSession);

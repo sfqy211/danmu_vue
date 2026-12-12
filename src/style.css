@@ -41,6 +41,56 @@
 
     /* Gift name color */
     --gift-name: #80BDFF;
+
+    /* ===== Danmu Frontstage Design Tokens (--dm-*) ===== */
+    /* Spacing (4pt scale) */
+    --dm-space-1: 4px;
+    --dm-space-2: 8px;
+    --dm-space-3: 12px;
+    --dm-space-4: 16px;
+    --dm-space-5: 24px;
+    --dm-space-6: 32px;
+    --dm-space-7: 48px;
+
+    /* Border radius */
+    --dm-radius-sm: 8px;
+    --dm-radius-md: 12px;
+    --dm-radius-lg: 16px;
+    --dm-radius-xl: 24px;
+
+    /* Typography scale */
+    --dm-fs-xs: 12px;
+    --dm-fs-sm: 13px;
+    --dm-fs-md: 14px;
+    --dm-fs-lg: 16px;
+    --dm-fs-xl: 20px;
+    --dm-fs-2xl: 28px;
+    --dm-fs-3xl: 40px;
+
+    /* Text on media backdrop (Home / VupList) */
+    --dm-on-media-1: rgba(255, 255, 255, 0.96);
+    --dm-on-media-2: rgba(255, 255, 255, 0.72);
+    --dm-on-media-3: rgba(255, 255, 255, 0.48);
+
+    /* Glass panels */
+    --dm-glass-bg: rgba(16, 16, 22, 0.42);
+    --dm-glass-bg-hover: rgba(28, 28, 36, 0.55);
+    --dm-glass-border: rgba(255, 255, 255, 0.10);
+    --dm-glass-border-strong: rgba(255, 255, 255, 0.22);
+    --dm-glass-blur: 18px;
+    --dm-shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.24);
+
+    /* Semantic colors */
+    --dm-accent: #FB7299;
+    --dm-accent-soft: rgba(251, 114, 153, 0.16);
+    --dm-live: #FF5C5C;
+    --dm-live-soft: rgba(255, 92, 92, 0.16);
+    --dm-monitor: #5FD38D;
+    --dm-monitor-soft: rgba(95, 211, 141, 0.14);
+
+    /* Layout & motion */
+    --dm-content-max: 1280px;
+    --dm-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* 深色模式变量 */
@@ -256,4 +306,26 @@ html.dark body {
 
 ::-webkit-scrollbar-thumb:hover {
     background: var(--scrollbar-thumb-hover);
+}
+
+/* ===== Danmu Frontstage Utilities & A11y ===== */
+.dm-num {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 仅作用于按钮/链接类可交互元素，避免影响 Element Plus 输入框与后台表单 */
+:where(button, a, [role="button"], [tabindex]:not(input):not(textarea):not(select)):focus-visible {
+    outline: 2px solid var(--dm-accent);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

@@ -4,9 +4,21 @@
     @touchmove="onTouchMove" @touchend="stopResize" @touchcancel="stopResize">
 
     <div v-if="!currentSession && !loading" class="empty-state">
-      <el-empty description="暂无弹幕数据，请选择左侧直播回放">
-        <el-button type="primary" @click="store.toggleSidebar">打开侧边栏选择</el-button>
-      </el-empty>
+      <div class="empty-picker-wrap">
+        <RecentSessions
+          :sessions="recentSessions"
+          :loading="recentSessionsLoading"
+          :live-session-id="recentLiveSessionId"
+          :limit="6"
+          variant="plain"
+          :show-view-all="false"
+          title="选择一场直播开始回放"
+          @select="handleSelectRecentSession"
+        />
+        <div class="empty-picker-footer">
+          <el-button type="primary" plain @click="store.toggleSidebar">打开侧边栏查看更多</el-button>
+        </div>
+      </div>
     </div>
 
     <div v-else-if="!isDanmakuLoaded && !loading" class="load-placeholder">
@@ -216,11 +228,14 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useVirtualizer, measureElement } from '@tanstack/vue-virtual';
 import { useDanmakuStore } from '../stores/danmakuStore';
 import { storeToRefs } from 'pinia';
-import type { Danmaku } from '../api/danmaku';
+import type { Danmaku, SessionInfo } from '../api/danmaku';
 import FansMedal from './FansMedal.vue';
+import RecentSessions from './home/RecentSessions.vue';
+import { useVupSessions } from '../composables/useVupSessions';
 
 import { getWealthLevelUrl } from '../constants/wealthLevel';
 import { getGuardIconUrl } from '../constants/guardIcon';
@@ -238,6 +253,8 @@ function escapeHtml(str: string): string {
 
 
 const store = useDanmakuStore();
+const route = useRoute();
+const router = useRouter();
 const {
   danmakuList,
   loading,
@@ -248,6 +265,18 @@ const {
   sessionSummary,
   searchText
 } = storeToRefs(store);
+
+const routeVup = computed(() => {
+  const uid = Array.isArray(route.params.uid) ? route.params.uid[0] : route.params.uid;
+  return store.getVupByUid(uid) ?? store.currentVup;
+});
+
+const { recent: recentSessions, loading: recentSessionsLoading, liveSessionId: recentLiveSessionId } = useVupSessions(routeVup);
+
+const handleSelectRecentSession = (session: SessionInfo) => {
+  store.loadSession(session);
+  router.replace({ query: { ...route.query, session: String(session.id) } });
+};
 
 // ==================== Debounced Search ====================
 const debouncedSearchText = ref('');
@@ -735,7 +764,30 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.empty-state,
+.empty-state {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-color: var(--bg-primary);
+  overflow-y: auto;
+  padding: 24px 16px;
+}
+
+.empty-picker-wrap {
+  width: 100%;
+  max-width: 640px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.empty-picker-footer {
+  display: flex;
+  justify-content: center;
+}
+
 .load-placeholder {
   height: 100%;
   display: flex;

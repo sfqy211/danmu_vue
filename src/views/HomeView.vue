@@ -1,157 +1,131 @@
 <template>
-  <div class="home-container">
-    <!-- ===== 顶部导航栏 ===== -->
-    <TopNav />
+  <div ref="scrollContainerRef" class="home-container" @scroll.passive="handleScroll">
+    <TopNav :scrolled="isScrolled" />
 
-    <!-- ===== 主内容区 ===== -->
-    <main class="main-content">
-      <!-- 主角卡片 -->
-      <div
-        v-if="currentVupData"
-        class="profile-card"
-        :key="currentVupData.uid"
-        ref="profileCardRef"
-        :style="cardStyle"
-        @mousemove="handleCardMove"
-        @mouseleave="resetCardTilt"
-      >
-        <!-- 信息区 -->
-        <div class="info-section">
-          <!-- 名称 + 状态 -->
-          <div class="name-row">
-            <div class="avatar-wrapper" @click="openLivestream(currentVupData.livestreamUrl)">
-              <img :src="currentVupData.avatarUrl" class="profile-avatar" />
-              <div class="avatar-hover-mask">
-                <el-icon><VideoPlay /></el-icon>
+    <main class="home-main">
+      <template v-if="currentVupData">
+        <Transition name="hero-fade" mode="out-in">
+          <VupHero
+            :key="currentVupData.uid"
+            :vup="currentVupData"
+            @navigate="handleNavigate"
+            @open-live="openLivestream(currentVupData.livestreamUrl)"
+          />
+        </Transition>
+
+        <div
+          class="dashboard-grid"
+          :class="{ 'no-monitor-grid': !currentVupData.hasMonitor }"
+        >
+          <!-- Left 8 columns -->
+          <div class="col-main panel-enter" style="--enter-delay: 40ms">
+            <RecentSessions
+              v-if="currentVupData.hasMonitor"
+              :sessions="sessions"
+              :latest-summary="latestSummary"
+              :loading="sessionsLoading"
+              :live-session-id="liveSessionId"
+              :limit="isMobile ? 5 : 8"
+              variant="glass"
+              @select="handleSelectSession"
+              @view-all="handleNavigate('danmaku')"
+            />
+
+            <GlassPanel v-else title="弹幕监控状态" class="no-monitor-panel">
+              <div class="no-monitor-body">
+                <div class="no-monitor-icon" aria-hidden="true">
+                  <el-icon><DataLine /></el-icon>
+                </div>
+                <div class="no-monitor-text">
+                  <h3>暂未开启弹幕监控</h3>
+                  <p>当前主播尚未接入自动弹幕录制，你可以直接前往 B 站直播间或个人主页关注最新动态。</p>
+                </div>
+                <div class="no-monitor-actions">
+                  <a
+                    :href="currentVupData.livestreamUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="notice-btn notice-btn-primary"
+                  >
+                    <el-icon aria-hidden="true"><VideoPlay /></el-icon>
+                    <span>前往直播间</span>
+                  </a>
+                  <a
+                    :href="currentVupData.homepageUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="notice-btn"
+                  >
+                    <el-icon aria-hidden="true"><User /></el-icon>
+                    <span>B站主页</span>
+                  </a>
+                </div>
               </div>
-            </div>
-            <div class="name-block">
-              <h1 class="profile-name">{{ currentVupData.name }}</h1>
-              <div class="status-tags">
-                <span v-if="currentVupData.hasMonitor" class="tag tag-monitor">
-                  <el-icon><DataLine /></el-icon> 弹幕监控
-                </span>
-                <span v-if="currentVupData.isLiving" class="tag tag-live">
-                  <span class="live-dot"></span> 直播中
-                </span>
-              </div>
-            </div>
+            </GlassPanel>
           </div>
 
-          <!-- 扩展信息行（预留，无数据时显示骨架） -->
-          <div class="ext-info-grid">
-            <div class="ext-info-item">
-              <span class="ext-label">粉丝数</span>
-              <span class="ext-value" v-if="currentVupData.followers != null">
-                {{ formatNumber(currentVupData.followers) }}
-              </span>
-              <span class="ext-value placeholder" v-else>—</span>
-            </div>
-            <div class="ext-info-item">
-              <span class="ext-label">舰长数</span>
-              <span class="ext-value" v-if="currentVupData.guardNum != null">
-                {{ currentVupData.guardNum }}
-              </span>
-              <span class="ext-value placeholder" v-else>—</span>
-            </div>
-
-            <div class="ext-info-item">
-              <span class="ext-label">视频数</span>
-              <span class="ext-value" v-if="currentVupData.videoCount != null">
-                {{ currentVupData.videoCount }}
-              </span>
-              <span class="ext-value placeholder" v-else>—</span>
-            </div>
-            <div class="ext-info-item">
-              <span class="ext-label">最近直播</span>
-              <span class="ext-value" v-if="currentVupData.lastLiveTime">
-                {{ formatRelativeTime(currentVupData.lastLiveTime) }}
-              </span>
-              <span class="ext-value placeholder" v-else>—</span>
-            </div>
-          </div>
-
-          <!-- 操作按钮组 -->
-          <div class="action-grid">
-            <!-- 弹幕历史：仅限有监控的用户 -->
-            <template v-if="currentVupData.hasMonitor">
-              <button class="action-card" @click="navigateTo(currentVupData.uid, 'danmaku')">
-                <el-icon class="action-icon"><ChatDotRound /></el-icon>
-                <div class="action-text">
-                  <span class="action-title">弹幕历史</span>
-                  <span class="action-desc">查看历史弹幕记录</span>
-                </div>
-                <el-icon class="action-arrow"><ArrowRight /></el-icon>
-              </button>
-              <button class="action-card" @click="navigateTo(currentVupData.uid, 'songs')">
-                <el-icon class="action-icon"><Headset /></el-icon>
-                <div class="action-text">
-                  <span class="action-title">点歌历史</span>
-                  <span class="action-desc">查看点歌记录</span>
-                </div>
-                <el-icon class="action-arrow"><ArrowRight /></el-icon>
-              </button>
-            </template>
-
-            <!-- 通用外链 -->
-            <a :href="currentVupData.homepageUrl" target="_blank" class="action-card">
-              <el-icon class="action-icon"><User /></el-icon>
-              <div class="action-text">
-                <span class="action-title">B站主页</span>
-                <span class="action-desc">查看个人空间</span>
-              </div>
-              <el-icon class="action-arrow"><ArrowRight /></el-icon>
-            </a>
-            <a
-              v-if="currentVupData.playlistUrl"
-              :href="currentVupData.playlistUrl"
-              target="_blank"
-              class="action-card"
+          <!-- Right 4 columns -->
+          <div
+            class="col-side"
+            :class="{ 'has-two-panels': currentVupData.hasMonitor }"
+          >
+            <div
+              v-if="currentVupData.hasMonitor"
+              class="panel-enter"
+              style="--enter-delay: 80ms"
             >
-              <el-icon class="action-icon"><Promotion /></el-icon>
-              <div class="action-text">
-                <span class="action-title">歌单</span>
-                <span class="action-desc">查看歌单列表</span>
-              </div>
-              <el-icon class="action-arrow"><ArrowRight /></el-icon>
-            </a>
+              <LiveOverview :stats="stats" :loading="sessionsLoading" />
+            </div>
+
+            <div class="panel-enter" style="--enter-delay: 120ms">
+              <OtherVups
+                :vups="store.vups"
+                :current-uid="currentVupData.uid"
+                @select="handleSwitchVup"
+                @view-all="router.push('/vup-list')"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </template>
 
       <div v-else class="empty-state">
         <el-empty :description="store.vupLoading ? '正在加载主页数据...' : '暂无可展示的 VUP'" />
       </div>
-
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, onUnmounted, reactive } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { DataLine, User, VideoPlay } from '@element-plus/icons-vue';
 import TopNav from '../components/TopNav.vue';
+import GlassPanel from '../components/ui/GlassPanel.vue';
+import VupHero from '../components/home/VupHero.vue';
+import RecentSessions from '../components/home/RecentSessions.vue';
+import LiveOverview from '../components/home/LiveOverview.vue';
+import OtherVups from '../components/home/OtherVups.vue';
 import { useDanmakuStore } from '../stores/danmakuStore';
-import { getVup } from '../api/danmaku';
-import {
-  ChatDotRound, Headset, ArrowRight, User,
-  Promotion, VideoPlay, DataLine
-} from '@element-plus/icons-vue';
+import { getVup, type SessionInfo, type VupInfo } from '../api/danmaku';
+import { useVupSessions } from '../composables/useVupSessions';
+import { useSessionSummary } from '../composables/useSessionSummary';
 
 const router = useRouter();
 const store = useDanmakuStore();
 
-// 本地存储 VUP 扩展数据
-const vupDataMap = reactive<Record<string, any>>({});
+const scrollContainerRef = ref<HTMLElement | null>(null);
+const isScrolled = ref(false);
 
-const mql = window.matchMedia('(max-width: 768px)');
+const handleScroll = () => {
+  const el = scrollContainerRef.value;
+  isScrolled.value = el ? el.scrollTop > 8 : false;
+};
+
+const mql = window.matchMedia('(max-width: 767px)');
 const isMobile = ref(mql.matches);
-
 const updateMobile = (e: MediaQueryListEvent) => {
   isMobile.value = e.matches;
-  if (isMobile.value) {
-    resetCardTilt();
-  }
 };
 
 onMounted(() => {
@@ -160,28 +134,22 @@ onMounted(() => {
 
 onUnmounted(() => {
   mql.removeEventListener('change', updateMobile);
-  if (rafId) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-  }
 });
+
+// Local cache for dynamic VUP details (followers, guardNum, videoCount, lastLiveTime)
+const vupDataMap = reactive<Record<string, VupInfo>>({});
 
 const activeStreamer = computed(() => store.currentVup);
 
-const currentVupData = computed(() => {
+const currentVupData = computed<VupInfo | null>(() => {
   const staticData = activeStreamer.value;
   if (!staticData) return null;
-  const dynamicData = vupDataMap[staticData.uid] || {};
-  return {
-    ...staticData,
-    ...dynamicData
-  };
+  const dynamicData = vupDataMap[staticData.uid];
+  return dynamicData ? { ...staticData, ...dynamicData } : staticData;
 });
 
-// 获取 VUP 详细数据 (调用后端 API)
 const fetchVupData = async (uid: string) => {
-  if (vupDataMap[uid]) return; // 如果已有缓存数据则不重复请求
-  
+  if (vupDataMap[uid]) return;
   try {
     const data = await getVup(uid);
     vupDataMap[uid] = data;
@@ -190,81 +158,30 @@ const fetchVupData = async (uid: string) => {
   }
 };
 
-watch(() => activeStreamer.value?.uid, (newUid) => {
-  if (newUid) {
-    fetchVupData(newUid);
-  }
-}, { immediate: true });
-
-const profileCardRef = ref<HTMLElement | null>(null);
-const tiltX = ref(0);
-const tiltY = ref(0);
-const glareX = ref(50);
-const glareY = ref(50);
-const glareOpacity = ref(0);
-let rafId = 0;
-const pointer = { x: 0, y: 0 };
-
-const cardStyle = computed<Record<string, string>>(() => ({
-  '--tilt-x': `${tiltX.value}deg`,
-  '--tilt-y': `${tiltY.value}deg`,
-  '--glare-x': `${glareX.value}%`,
-  '--glare-y': `${glareY.value}%`,
-  '--glare-opacity': `${glareOpacity.value}`
-}));
-
-const handleCardMove = (e: MouseEvent) => {
-  if (isMobile.value) return;
-  pointer.x = e.clientX;
-  pointer.y = e.clientY;
-  if (rafId) return;
-  rafId = requestAnimationFrame(() => {
-    rafId = 0;
-    const card = profileCardRef.value;
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    const x = Math.min(1, Math.max(0, (pointer.x - rect.left) / rect.width));
-    const y = Math.min(1, Math.max(0, (pointer.y - rect.top) / rect.height));
-    const rotateY = (x - 0.5) * 2;
-    const rotateX = (0.5 - y) * 2;
-    const distLeft = x;
-    const distRight = 1 - x;
-    const distTop = y;
-    const distBottom = 1 - y;
-    const minEdge = Math.min(distLeft, distRight, distTop, distBottom);
-    let edgeX = 50;
-    let edgeY = 50;
-    if (minEdge === distLeft) {
-      edgeX = 0;
-      edgeY = y * 100;
-    } else if (minEdge === distRight) {
-      edgeX = 100;
-      edgeY = y * 100;
-    } else if (minEdge === distTop) {
-      edgeX = x * 100;
-      edgeY = 0;
-    } else {
-      edgeX = x * 100;
-      edgeY = 100;
+watch(
+  () => activeStreamer.value?.uid,
+  (newUid) => {
+    if (newUid) {
+      fetchVupData(newUid);
     }
-    const edgeStrength = Math.max(0, 1 - minEdge * 3.2);
-    tiltX.value = rotateX;
-    tiltY.value = rotateY;
-    glareX.value = Math.max(0, Math.min(100, edgeX));
-    glareY.value = Math.max(0, Math.min(100, edgeY));
-    glareOpacity.value = 0.06 + edgeStrength * 0.2;
-  });
-};
+  },
+  { immediate: true }
+);
 
-const resetCardTilt = () => {
-  tiltX.value = 0;
-  tiltY.value = 0;
-  glareX.value = 50;
-  glareY.value = 50;
-  glareOpacity.value = 0;
-};
+const {
+  sessions,
+  latest,
+  liveSessionId,
+  loading: sessionsLoading,
+  stats
+} = useVupSessions(currentVupData);
 
-const navigateTo = (uid: string, type: 'danmaku' | 'songs') => {
+const latestSessionId = computed(() => latest.value?.id ?? null);
+const { summary: latestSummary } = useSessionSummary(latestSessionId);
+
+const handleNavigate = (type: 'danmaku' | 'songs') => {
+  const uid = currentVupData.value?.uid;
+  if (!uid) return;
   if (type === 'danmaku') {
     router.push(`/vup/${uid}`);
   } else {
@@ -272,391 +189,177 @@ const navigateTo = (uid: string, type: 'danmaku' | 'songs') => {
   }
 };
 
+const handleSelectSession = (session: SessionInfo) => {
+  const uid = currentVupData.value?.uid;
+  if (!uid) return;
+  store.loadSession(session);
+  router.push({
+    name: 'streamer-danmaku',
+    params: { uid },
+    query: { session: String(session.id) }
+  });
+};
+
+const handleSwitchVup = (uid: string) => {
+  store.setCurrentVup(uid);
+  scrollContainerRef.value?.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
 const openLivestream = (url: string) => {
-  if (url) window.open(url, '_blank');
-};
-
-const formatNumber = (n: number): string => {
-  if (n >= 10000) return (n / 10000).toFixed(1) + '万';
-  return n.toString();
-};
-
-const formatRelativeTime = (ts: number): string => {
-  const diff = Date.now() - ts;
-  const d = Math.floor(diff / 86400000);
-  if (d === 0) return '今天';
-  if (d === 1) return '昨天';
-  if (d < 30) return `${d}天前`;
-  if (d < 365) return `${Math.floor(d / 30)}个月前`;
-  return `${Math.floor(d / 365)}年前`;
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
 };
 </script>
 
 <style scoped>
-/* ===== 布局基础 ===== */
 .home-container {
-  min-height: 100vh;
+  height: 100%;
   width: 100%;
   position: relative;
-  /* background-color: var(--bg-primary, #0f0f13); */
+  overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* ===== 主内容 ===== */
-.main-content {
+.home-main {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  padding-top: 72px;
-  padding-bottom: 20px;
   width: 100%;
+  max-width: var(--dm-content-max);
   margin: 0 auto;
-  padding-left: 20px;
-  padding-right: 20px;
+  padding: 76px var(--dm-space-6) var(--dm-space-7);
   box-sizing: border-box;
-}
-
-/* ===== 主角卡片 ===== */
-.profile-card {
-  --tilt-x: 0deg;
-  --tilt-y: 0deg;
-  --glare-x: 50%;
-  --glare-y: 50%;
-  --glare-opacity: 0;
-  position: relative;
-  flex: 1;
-  min-height: 0;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
-  /* 优化：背景调黑一点点，增强对比度，但保持通透 */
-  background: linear-gradient(140deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.05));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 24px;
-  padding: clamp(20px, 4vw, 40px);
-  animation: cardIn 0.4s ease;
-  overflow: hidden;
-  max-width: clamp(1000px, 80vw, 1600px);
-  margin: 0 auto;
-  width: 100%;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  transform: perspective(1200px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
-  transform-style: preserve-3d;
-  transition: transform 0.12s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-  will-change: transform;
 }
 
-.profile-card::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  background: radial-gradient(420px 180px at var(--glare-x) var(--glare-y), rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 60%);
-  opacity: var(--glare-opacity);
-  pointer-events: none;
-  mix-blend-mode: screen;
-  z-index: 0;
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--dm-space-5);
+  align-items: start;
 }
 
-.profile-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.12) 62%, rgba(255, 255, 255, 0));
-  opacity: 0.22;
-  pointer-events: none;
-  z-index: 0;
+.col-main {
+  grid-column: span 8;
+  min-width: 0;
 }
 
-.profile-card > * {
-  position: relative;
-  z-index: 1;
-}
-
-@keyframes cardIn {
-  from { opacity: 0; transform: translateY(16px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* 封面区 */
-.cover-section {
-  position: relative;
-  border-radius: 16px;
-  overflow: hidden;
-  cursor: pointer;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
-  align-self: stretch;
-  aspect-ratio: 1 / 1;
-  min-height: clamp(400px, 40vw, 600px);
-}
-
-.cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.4s ease;
-  display: block;
-}
-
-.cover-hover-mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+.col-side {
+  grid-column: span 4;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--dm-space-5);
+}
+
+/* Entrance animations */
+.panel-enter {
+  animation: dmPanelIn 280ms var(--dm-ease) both;
+  animation-delay: var(--enter-delay, 0ms);
+}
+
+@keyframes dmPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-fade-enter-active,
+.hero-fade-leave-active {
+  transition: opacity 200ms var(--dm-ease), transform 200ms var(--dm-ease);
+}
+
+.hero-fade-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.hero-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* No-monitor notice card */
+.no-monitor-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dm-space-4);
+  padding: var(--dm-space-3) 0 var(--dm-space-2);
+}
+
+.no-monitor-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--dm-radius-md);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--dm-glass-border);
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  color: white;
-  font-size: 14px;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-.cover-section:hover .cover-hover-mask { opacity: 1; }
-.cover-section:hover .cover-img { transform: scale(1.05); }
-
-.play-icon {
-  font-size: 40px;
+  font-size: 22px;
+  color: var(--dm-on-media-2);
 }
 
-/* 信息区 */
-.info-section {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.name-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.profile-avatar {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.avatar-wrapper {
-   position: relative;
-   width: 80px;
-   height: 80px;
-   border-radius: 50%;
-   overflow: hidden;
-   cursor: pointer;
-   flex-shrink: 0;
-   transition: transform 0.3s ease;
- }
-
-.avatar-wrapper:hover {
-  transform: scale(1.05);
-}
-
-.avatar-hover-mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 12px;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.avatar-wrapper:hover .avatar-hover-mask {
-  opacity: 1;
-}
-
-.avatar-hover-mask .el-icon {
-  font-size: 24px;
-  margin-bottom: 2px;
-}
-
-.profile-name {
-  color: white;
-  font-size: 1.6rem;
-  font-weight: 700;
+.no-monitor-text h3 {
   margin: 0 0 6px;
-  letter-spacing: 1px;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+  font-size: var(--dm-fs-lg);
+  font-weight: 600;
+  color: var(--dm-on-media-1);
 }
 
-.status-tags {
+.no-monitor-text p {
+  margin: 0;
+  font-size: var(--dm-fs-md);
+  line-height: 1.6;
+  color: var(--dm-on-media-2);
+  max-width: 520px;
+}
+
+.no-monitor-actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
   flex-wrap: wrap;
+  gap: var(--dm-space-3);
 }
 
-.tag {
+.notice-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.tag-monitor {
-  background: rgba(103, 194, 58, 0.15);
-  color: #95d475;
-  border: 1px solid rgba(103, 194, 58, 0.3);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.tag-live {
-  background: rgba(245, 108, 108, 0.15);
-  color: #f89898;
-  border: 1px solid rgba(245, 108, 108, 0.3);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #f56c6c;
-  animation: livePulse 1.2s infinite;
-}
-
-@keyframes livePulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(1.3); }
-}
-
-/* 扩展信息网格 */
-.ext-info-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-
-.ext-info-item {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-radius: 12px;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.ext-info-wide {
-  grid-column: span 1;
-}
-
-.ext-label {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.ext-value {
-  font-size: 18px;
-  color: #ffffff;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-}
-
-.ext-value.placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
-
-.ext-link {
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--dm-radius-md);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--dm-glass-border);
+  color: var(--dm-on-media-1);
+  font-size: var(--dm-fs-sm);
+  font-weight: 500;
   text-decoration: none;
-  color: #79bbff;
-  transition: color 0.2s;
-}
-.ext-link:hover { color: #409eff; }
-
-/* 操作按钮组 */
-.action-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
+  transition: transform 180ms var(--dm-ease), background-color 180ms var(--dm-ease), border-color 180ms var(--dm-ease);
 }
 
-.action-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  cursor: pointer;
-  transition: transform 0.25s ease, background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
-  text-decoration: none;
-}
-
-.action-card:hover:not(.disabled) {
-  background: linear-gradient(145deg, rgba(64, 158, 255, 0.15), rgba(255, 255, 255, 0.05));
-  border-color: var(--el-color-primary);
+.notice-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: var(--dm-glass-bg-hover);
+  border-color: var(--dm-glass-border-strong);
 }
 
-.action-card.disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+.notice-btn-primary {
+  background: var(--dm-accent-soft);
+  border-color: rgba(251, 114, 153, 0.35);
+  color: #ffb3c9;
 }
 
-.action-icon {
-  font-size: 20px;
-  flex-shrink: 0;
-  color: var(--el-color-primary);
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
-}
-
-.action-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-}
-
-.action-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-}
-
-.action-desc {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.8);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.action-arrow {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.3);
-  flex-shrink: 0;
+.notice-btn-primary:hover {
+  background: rgba(251, 114, 153, 0.24);
+  border-color: rgba(251, 114, 153, 0.55);
 }
 
 .empty-state {
@@ -666,66 +369,42 @@ const formatRelativeTime = (ts: number): string => {
   justify-content: center;
 }
 
-/* ===== 响应式 ===== */
-@media (max-width: 768px) {
-  .nav-tabs { display: none; }
-  .hamburger { display: flex; }
-
-  .main-content {
-    padding-top: 68px;
-    padding-left: 14px;
-    padding-right: 14px;
+/* Tablet: 768px - 1199px */
+@media (max-width: 1199px) {
+  .home-main {
+    padding: 72px var(--dm-space-5) var(--dm-space-6);
   }
 
-  .profile-card {
-    grid-template-columns: 1fr;
-    padding: 18px;
-    gap: 18px;
-    /* 移动端性能优化：移除实时高斯模糊，改用微透的纯色背景 */
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: rgba(255, 255, 255, 0.12) !important;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-    transform: none !important;
-    will-change: auto !important;
-  }
-  
-  /* 同样优化子元素 */
-  .ext-info-item,
-  .action-card {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-  
-  .ext-info-item,
-  .action-card {
-    background: rgba(255, 255, 255, 0.15) !important;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-  }
-
-  .cover-section {
-    max-width: 320px;
-    max-height: 320px;
-    aspect-ratio: 1 / 1;
-    margin: 0 auto;
-  }
-
-  .ext-info-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .action-grid {
+  .dashboard-grid {
     grid-template-columns: 1fr;
   }
 
+  .col-main,
+  .col-side {
+    grid-column: span 1;
+  }
+
+  .col-side.has-two-panels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dm-space-5);
+    align-items: start;
+  }
 }
 
-@media (max-width: 480px) {
-  .profile-name { font-size: 1.3rem; }
-  .ext-info-grid { grid-template-columns: 1fr 1fr; }
-  .mobile-menu { grid-template-columns: 1fr; }
-}
+/* Mobile: < 768px */
+@media (max-width: 767px) {
+  .home-main {
+    padding: 66px var(--dm-space-4) var(--dm-space-6);
+  }
 
+  .dashboard-grid {
+    gap: var(--dm-space-4);
+  }
+
+  .col-side.has-two-panels {
+    grid-template-columns: 1fr;
+    gap: var(--dm-space-4);
+  }
+}
 </style>
-

@@ -202,9 +202,9 @@ const zoomStyle = computed(() => {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(0, 0, 0, 0.2) 0%,
-    rgba(0, 0, 0, 0.1) 40%,
-    rgba(0, 0, 0, 0.3) 100%
+    rgba(8, 8, 12, 0.25) 0%,
+    rgba(8, 8, 12, 0.55) 45%,
+    rgba(8, 8, 12, 0.82) 100%
   );
   z-index: 2;
   pointer-events: none;
