@@ -337,9 +337,7 @@ onUnmounted(() => {
   background: currentColor;
 }
 .encore .picks-poster .byline h1 {
-  font: 900 clamp(38px, 4.2cqw, 74px)/1.18 'Microsoft YaHei', 'PingFang SC', sans-serif;
-  transform: skewX(-8deg);
-  letter-spacing: 0.07em;
+  font-size: clamp(38px, 4.2cqw, 74px);
   margin: 0.13em 0 0.2em;
 }
 .encore .picks-poster .byline h1::after {
