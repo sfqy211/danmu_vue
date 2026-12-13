@@ -198,7 +198,8 @@ async function sampleImage(url: string): Promise<ExtractedPalette | undefined> {
   if (hit && hit.expires > Date.now()) return hit.palette
   const image = new Image()
   try {
-    // 同源时与头图 <img> 共用请求，只有跨域像素读取才需要 CORS。
+    // 同源时与头图 <img> 共用请求，只有跨域像素读取才需要 CORS；no-referrer 避免 B 站图床 403。
+    image.referrerPolicy = 'no-referrer'
     if (new URL(url, document.baseURI).origin !== location.origin) image.crossOrigin = 'anonymous'
     image.src = url
     await image.decode()

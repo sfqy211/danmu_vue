@@ -1,7 +1,7 @@
 <template>
   <section class="poster" :aria-label="vup.name + ' 主播信息'" @pointermove="shine">
     <div class="art" aria-hidden="true">
-      <img v-if="image" :key="image" :src="image" alt="" @error="imageIndex++" />
+      <img v-if="image" :key="image" :src="image" alt="" referrerpolicy="no-referrer" @error="imageIndex++" />
     </div>
     <div class="halo" aria-hidden="true"></div>
     <div class="beam" aria-hidden="true"></div>

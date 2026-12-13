@@ -502,9 +502,12 @@ const getAuthConfig = () => {
 const checkAuth = async () => {
   if (!token.value) return;
   try {
-    await fetchRooms();
+    await fetchRooms(true);
     isAuthenticated.value = true;
     localStorage.setItem('admin_token', token.value);
+    if (!healthCheckReport.value) {
+      fetchHealthCheckReport().catch(() => null);
+    }
     // If initially on database page, load data
     if (activeSection.value !== 'monitor') {
       await refreshDatabaseData();
@@ -513,6 +516,7 @@ const checkAuth = async () => {
     if (e.response && e.response.status === 401) {
       error.value = 'Token 无效';
       isAuthenticated.value = false;
+      localStorage.removeItem('admin_token');
     } else {
       error.value = '连接服务器失败';
     }
@@ -566,7 +570,7 @@ const refreshDatabaseData = async () => {
   }
 };
 
-const fetchRooms = async () => {
+const fetchRooms = async (throwOnError = false) => {
   loading.value = true;
   try {
     const [roomsRes, healthReport] = await Promise.all([
@@ -580,7 +584,12 @@ const fetchRooms = async () => {
     error.value = '';
   } catch (e: any) {
     console.error('Fetch rooms failed:', e);
-    // Don't throw here to prevent blocking UI
+    if (e?.response?.status === 401) {
+      isAuthenticated.value = false;
+      localStorage.removeItem('admin_token');
+      error.value = 'Token 无效或已过期，请重新登录';
+    }
+    if (throwOnError) throw e;
   } finally {
     loading.value = false;
   }

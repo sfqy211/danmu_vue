@@ -193,7 +193,10 @@ export const parseThemeConfig = (raw: unknown): VupThemeConfig | undefined => {
   const secondaryColor = cleanHex(obj.secondaryColor) || undefined;
   const bgColor = cleanHex(obj.bgColor) || undefined;
   const rawHero = cleanStr(obj.heroImageUrl);
-  const heroImageUrl = /^(https?:\/\/|\/)/i.test(rawHero) ? rawHero : undefined;
+  const cleanedHero = /^https?:\/\/[^/]*hdslb\.com\//i.test(rawHero)
+    ? rawHero.replace(/@[^/?#]+(?=[?#]|$)/, '')
+    : rawHero;
+  const heroImageUrl = /^(https?:\/\/|\/)/i.test(cleanedHero) ? cleanedHero : undefined;
 
   if (!mode && !layout && !sign && !primaryColor && !secondaryColor && !bgColor && !heroImageUrl) {
     return undefined;
