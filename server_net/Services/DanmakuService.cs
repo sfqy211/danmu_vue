@@ -160,7 +160,7 @@ public class DanmakuService
     }
 
     public async Task<object> GetDanmakuPagedAsync(int sessionId, int page, int pageSize,
-        bool excludeAvatar = false, bool excludeWealthLevel = false, bool excludeFanMedal = false)
+        bool excludeAvatar = false, bool excludeWealthLevel = false, bool excludeFanMedal = false, DanmakuQuery? query = null)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = GetDb(scope);
@@ -175,8 +175,8 @@ public class DanmakuService
         var safePage = Math.Max(1, page);
         var startTime = session.StartTime ?? 0;
 
-        List<DanmakuMessage> pagedMessages;
-        int total;
+        query ??= new DanmakuQuery();
+        DanmakuPage result;
 
         if (session.FilePath.StartsWith("redis:", StringComparison.Ordinal))
         {
@@ -186,27 +186,28 @@ public class DanmakuService
             // 在录场次还没落库，入库去重管不到，这里内存去重一遍
             // （GUARD_BUY 原价行与 USER_TOAST_MSG 实付行同键，保留 toast）
             SessionDbService.RemoveDuplicateGuardEvents(allMessages);
-            var displayable = FilterDisplayable(allMessages);
-            total = displayable.Count;
-            pagedMessages = displayable
-                .Skip((safePage - 1) * safePageSize)
-                .Take(safePageSize)
-                .ToList();
+            var displayable = FilterDisplayable(allMessages).OrderBy(m => m.Timestamp).ToList();
+            for (var i = 0; i < displayable.Count; i++) displayable[i].RowId = i + 1;
+            var timeline = query.IncludeTimeline
+                ? displayable.GroupBy(m => m.Timestamp / 60000 * 60000).Select(g => new long[] { g.Key, g.Count() }).ToList()
+                : null;
+            var matches = displayable.Where(query.Matches).ToList();
+            var before = query.At is null ? 0 : matches.TakeWhile(m =>
+                m.Timestamp < query.At || (m.Timestamp == query.At && m.RowId < query.RowId)).Count();
+            var (resolvedPage, index) = query.Locate(safePage, safePageSize, matches.Count, before);
+            result = new DanmakuPage(matches.Skip((resolvedPage - 1) * safePageSize).Take(safePageSize).ToList(),
+                matches.Count, resolvedPage, index, timeline);
         }
         else if (session.FilePath.StartsWith("sqlite:", StringComparison.Ordinal))
         {
-            var (msgs, totalCount) = await _sessionDb.GetPagedAsync(session.FilePath, safePage, safePageSize);
-            pagedMessages = msgs;
-            total = totalCount;
+            result = await _sessionDb.QueryPageAsync(session.FilePath, safePage, safePageSize, query);
         }
         else if (session.FilePath.StartsWith("ingest:", StringComparison.Ordinal))
         {
             // 采集端上报中的会话：数据已实时写入按 (uid, 开播时间) 命名的场次库，
             // 只是 FilePath 还没转成 sqlite: 前缀（所有节点结束后才转）。
             var relative = _sessionDb.GetRelativeDbPath(session.Uid ?? "", startTime);
-            var (msgs, totalCount) = await _sessionDb.GetPagedAsync("sqlite:" + relative, safePage, safePageSize);
-            pagedMessages = msgs;
-            total = totalCount;
+            result = await _sessionDb.QueryPageAsync("sqlite:" + relative, safePage, safePageSize, query);
         }
         else
         {
@@ -214,11 +215,12 @@ public class DanmakuService
             return new { total = 0, list = new List<object>(), page, pageSize, totalPages = 0 };
         }
 
-        var list = pagedMessages
+        var list = result.Messages
             .Select(m => new
             {
                 time = Math.Max(0, (m.Timestamp - startTime) / 1000.0),
                 timestamp = m.Timestamp,
+                rowId = m.RowId,
                 sender = m.Sender.Name,
                 uid = m.Sender.Uid,
                 text = m.Text,
@@ -252,11 +254,13 @@ public class DanmakuService
 
         return new
         {
-            total,
+            total = result.Total,
             list,
-            page = safePage,
+            page = result.Page,
+            seekIndex = result.Index,
+            timeline = result.Timeline,
             pageSize = safePageSize,
-            totalPages = (int)Math.Ceiling(total / (double)safePageSize)
+            totalPages = (int)Math.Ceiling(result.Total / (double)safePageSize)
         };
     }
 

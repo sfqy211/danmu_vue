@@ -1,515 +1,206 @@
 <template>
-  <div class="song-requests-container" v-loading="loading">
-    <Teleport to="#header-dynamic-actions" :disabled="isMobile" v-if="isMountedFlag">
-      <div class="header-controls-teleported">
-        <div class="streamer-selector">
-          <el-select 
-            v-if="!isStreamerMode"
-            v-model="selectedStreamer" 
-            placeholder="选择主播" 
-            style="width: 160px"
-            filterable
-            clearable
-            value-key="user_name"
-            @change="handleStreamerChange"
-            size="default"
-          >
-            <el-option
-              v-for="streamer in streamers"
-              :key="streamer.user_name"
-              :label="streamer.user_name"
-              :value="streamer"
-            />
-          </el-select>
-          
-          <el-radio-group v-model="viewMode" size="small" @change="handleViewModeChange">
-            <el-radio-button value="current">本场</el-radio-button>
-            <el-radio-button value="all">全部</el-radio-button>
-          </el-radio-group>
-        </div>
-        
-        <div class="control-right">
-            <el-input
-              v-model="searchText"
-              placeholder="搜索歌名/用户..."
-              :prefix-icon="Search"
-              clearable
-              style="width: 200px"
-              @change="handleSearch"
-            />
-          </div>
-      </div>
-    </Teleport>
-
-    <div v-if="!selectedStreamer && !requests.length" class="empty-state">
-      <el-empty description="请选择一位主播查看点歌记录" />
+  <section class="songs-panel">
+    <div class="sec-head">
+      <h3>
+        本场点歌 <small v-if="loaded">{{ tracks.length }} 首</small>
+      </h3>
+      <button class="more" @click="open">点歌历史 ↗</button>
     </div>
-
-    <div v-else-if="viewMode === 'current' && (!store.currentSession || (selectedStreamer && store.currentSession.user_name !== selectedStreamer.user_name))" class="empty-state">
-      <el-empty description="请在左侧直播回放中选择场次">
-          <el-button type="primary" @click="store.toggleSidebar">打开侧边栏选择</el-button>
-      </el-empty>
-    </div>
-    
-    <div v-else-if="requests.length === 0 && !loading" class="empty-state">
-      <el-empty description="未找到点歌记录" />
-    </div>
-
-    <div v-else class="requests-content">
-      <div class="stats-header">
-        <div class="stats-card">
-          <div class="label">点歌总数</div>
-          <div class="value">{{ total }}</div>
-        </div>
-        <div class="stats-card">
-          <div class="label">点歌人数</div>
-          <div class="value">{{ uniqueUsers }}</div>
-        </div>
-      </div>
-
-      <el-table 
-        :data="requests" 
-        style="width: 100%" 
-        height="calc(100vh - 330px)"
-        stripe
-        :header-cell-style="{ background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }"
+    <div v-if="failed" class="notice">点歌记录加载失败 <button class="more" @click="loadTracks">重试</button></div>
+    <div v-else-if="!tracks.length" class="notice">{{ loaded ? '本场暂无点歌' : '正在读取点歌…' }}</div>
+    <div class="tracks">
+      <button
+        v-for="(s, i) in tracks.slice(0, 6)"
+        :key="s.id"
+        class="row"
+        @click="locate(s)"
+        :title="'查看点歌时刻的弹幕 · ' + time(s.created_at)"
       >
-        <el-table-column type="index" :index="indexMethod" label="#" width="60" align="center" />
-        
-        <el-table-column label="点歌时间" min-width="160">
-          <template #default="{ row }">
-            <div class="time-cell">
-              <span class="date">{{ formatDate(row.created_at) }}</span>
-              <span class="time">{{ formatTime(row.created_at) }}</span>
-            </div>
-            <div class="session-info" v-if="viewMode === 'all' && row.session_title">
-              <el-tag size="small" type="info" effect="plain" class="session-tag">{{ row.session_title }}</el-tag>
-            </div>
-          </template>
-        </el-table-column>
-        
-        <el-table-column prop="user_name" label="点歌用户" width="140" show-overflow-tooltip />
-        <el-table-column prop="song_name" label="歌名" min-width="180" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="song-name">{{ row.song_name }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="singer" label="歌手" width="120" show-overflow-tooltip>
-          <template #default="{ row }">
-            {{ row.singer || '-' }}
-          </template>
-        </el-table-column>
-      </el-table>
-      
-      <div class="pagination-container" v-if="total > 0">
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :page-sizes="[20, 50, 100]"
-          :small="isMobile"
-          layout="total, sizes, prev, pager, next"
-          :total="total"
-          @size-change="handleSizeChange"
-          @current-change="handleCurrentChange"
-        />
-      </div>
-      
-
+        <span class="num">{{ pad(i + 1) }}</span>
+        <span class="piece"
+          >{{ s.song_name
+          }}<small>{{ [s.singer, s.user_name + ' 点歌'].filter(Boolean).join(' · ') }}</small></span
+        >
+        <time>{{ clock(s.created_at - session.start_time, true) }} ↗</time>
+      </button>
     </div>
-  </div>
+    <button v-if="tracks.length > 6" class="more" @click="open">查看全部 {{ tracks.length }} 首 ↗</button>
+    <el-dialog
+      title="点歌历史"
+      width="min(780px, 96vw)"
+      :model-value="expanded"
+      append-to-body
+      destroy-on-close
+      @close="close"
+    >
+      <div class="song-controls">
+        <el-radio-group v-model="scope"
+          ><el-radio-button value="current">本场</el-radio-button
+          ><el-radio-button value="all">全部</el-radio-button></el-radio-group
+        >
+        <el-input v-model="keyword" placeholder="搜索歌名、歌手、点歌人" clearable @change="search" />
+      </div>
+      <div v-if="historyError">查询失败 <el-button @click="loadHistory">重试</el-button></div>
+      <div v-else class="song-history" v-loading="busy">
+        <button v-for="s in records" :key="s.id" @click="locate(s)">
+          <span
+            ><b>{{ s.song_name }}</b
+            >　{{ s.singer }}<br />{{ s.user_name }} 点歌</span
+          >
+          <span
+            >{{ day(s.created_at, true) }} {{ time(s.created_at) }}<br />{{
+              s.session_title || session.title
+            }}</span
+          >
+        </button>
+        <p v-if="!busy && !records.length">未找到点歌记录</p>
+      </div>
+      <template #footer>
+        <el-pagination
+          small
+          layout="total, prev, pager, next"
+          :pager-count="5"
+          :page-size="20"
+          :total="total"
+          v-model:current-page="page"
+        />
+      </template>
+    </el-dialog>
+  </section>
 </template>
-
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, watch } from 'vue';
-import { useRoute } from 'vue-router';
-import { useDanmakuStore } from '../stores/danmakuStore';
-import { getSongRequests, getStreamers, type SongRequest, type StreamerInfo } from '../api/danmaku';
-import { ElMessage } from 'element-plus';
-import { Search } from '@element-plus/icons-vue';
-
-const store = useDanmakuStore();
-const route = useRoute();
-const loading = ref(false);
-const requests = ref<SongRequest[]>([]);
-const total = ref(0);
-const streamers = ref<StreamerInfo[]>([]);
-const selectedStreamer = ref<StreamerInfo | null>(null);
-const viewMode = ref<'current' | 'all'>('current');
-const searchText = ref('');
-
-const isMobile = ref(window.innerWidth <= 768);
-const isMountedFlag = ref(false);
-const currentPage = ref(1);
-const pageSize = ref(20);
-
-const isStreamerMode = computed(() => !!route.params.uid);
-const routeUid = computed(() => {
-  const uid = route.params.uid;
-  if (Array.isArray(uid)) return uid[0];
-  return typeof uid === 'string' ? uid : '';
-});
-
-const handleResize = () => {
-  isMobile.value = window.innerWidth <= 768;
-};
-
-const initStreamerData = async () => {
-  if (routeUid.value) {
-    selectedStreamer.value = null; // 先重置，防止残留
-    requests.value = [];
-    total.value = 0;
-
-    const vup = store.getVupByUid(routeUid.value);
-    if (vup) {
-      let streamer = streamers.value.find(s => s.room_id?.toString() === vup.roomId);
-
-      if (!streamer) {
-        streamer = streamers.value.find(s => s.user_name === vup.name);
-      }
-
-      if (streamer) {
-        selectedStreamer.value = streamer;
-        if (store.currentSession && store.currentSession.user_name === streamer.user_name) {
-          viewMode.value = 'current';
-        } else {
-          viewMode.value = 'all';
-        }
-        await fetchRequests();
-      } else {
-         ElMessage.warning(`未在后端找到主播 ${vup.name} 的数据`);
-      }
-    }
-  } else if (store.currentSession) {
-    // 兼容旧逻辑
-    const current = streamers.value.find(s => s.user_name === store.currentSession?.user_name);
-    if (current) {
-      selectedStreamer.value = current;
-      viewMode.value = 'current';
-      await fetchRequests();
-    }
-  }
-};
-
-onMounted(async () => {
-  isMountedFlag.value = true;
-  window.addEventListener('resize', handleResize);
-  await store.loadVups(routeUid.value);
-  await loadStreamers();
-  await initStreamerData();
-});
-
-// 监听路由参数变化，自动刷新数据
-watch(() => route.params.uid, async (newUid) => {
-  if (newUid) {
-    await initStreamerData();
-  }
-});
-
+import { computed, ref, watch, onUnmounted, shallowRef } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getSongRequests, type VupInfo, type SessionInfo, type SongRequest } from '../api/danmaku'
+import { day, time, clock, pad } from './encore/format'
+const props = defineProps<{ session: SessionInfo; vup: VupInfo }>()
+const emit = defineEmits<{ seek: [time: number]; songs: [list: SongRequest[]] }>()
+const route = useRoute(),
+  router = useRouter()
+const tracks = shallowRef<SongRequest[]>([]),
+  failed = ref(false),
+  loaded = ref(false)
+let disposed = false
 onUnmounted(() => {
-  isMountedFlag.value = false;
-  window.removeEventListener('resize', handleResize);
-});
-
-onActivated(() => {
-  isMountedFlag.value = true;
-});
-
-onDeactivated(() => {
-  isMountedFlag.value = false;
-});
-
-watch(() => store.currentSession, (newSession) => {
-  if (newSession) {
-    const current = streamers.value.find(s => s.user_name === newSession.user_name);
-    if (current) {
-      selectedStreamer.value = current;
-      viewMode.value = 'current';
-      fetchRequests();
-    }
-  }
-});
-
-// 搜索条件变化时重置页码并重新请求
-const handleSearch = () => {
-  currentPage.value = 1;
-  fetchRequests();
-};
-
-const handleSizeChange = (val: number) => {
-  pageSize.value = val;
-  currentPage.value = 1;
-  fetchRequests();
-};
-
-const handleCurrentChange = (val: number) => {
-  currentPage.value = val;
-  fetchRequests();
-};
-
-const indexMethod = (index: number) => {
-  return (currentPage.value - 1) * pageSize.value + index + 1;
-};
-
-const uniqueUsers = computed(() => {
-  // 注意：后端分页模式下，只能统计当前页的唯一用户数，或者后端返回总人数
-  // 这里暂时只显示当前页的，或者如果需要总数，后端需要提供
-  const users = new Set(requests.value.map(r => r.uid));
-  return users.size;
-});
-
-const loadStreamers = async () => {
+  disposed = true
+})
+async function loadTracks() {
+  failed.value = false
   try {
-    streamers.value = await getStreamers();
-  } catch (error) {
-    console.error('Failed to load streamers:', error);
+    const list: SongRequest[] = []
+    for (let p = 1; !disposed; p++) {
+      const data = await getSongRequests({ id: props.session.id, page: p, pageSize: 200 })
+      if (disposed) return
+      list.push(...data.list)
+      if (list.length >= data.total || !data.list.length) break
+    }
+    tracks.value = list
+    loaded.value = true
+    emit('songs', list)
+  } catch {
+    failed.value = true
   }
-};
+}
+loadTracks()
 
-const handleStreamerChange = () => {
-  viewMode.value = 'all'; // 切换主播时默认显示全部
-  fetchRequests();
-};
-
-const handleViewModeChange = () => {
-  if (viewMode.value === 'current' && (!store.currentSession || (selectedStreamer.value && store.currentSession.user_name !== selectedStreamer.value.user_name))) {
-    // 切换到本场但没有匹配的 session，不需要请求数据，直接显示 empty 状态
-    requests.value = [];
-    total.value = 0;
-  } else {
-    fetchRequests();
-  }
-};
-
-const fetchRequests = async () => {
-  if (!selectedStreamer.value) {
-    requests.value = [];
-    return;
-  }
-  
-  if (viewMode.value === 'current' && (!store.currentSession || (selectedStreamer.value && store.currentSession.user_name !== selectedStreamer.value.user_name))) {
-      requests.value = [];
-      total.value = 0;
-      return;
-  }
-  
-  loading.value = true;
-  requests.value = []; // 先清空，给用户反馈
-
+const scope = ref('current'),
+  page = ref(1),
+  keyword = ref(''),
+  applied = ref('')
+const expanded = computed(() => route.name === 'streamer-songs')
+const records = shallowRef<SongRequest[]>([]),
+  total = ref(0),
+  historyError = ref(false),
+  busy = ref(false)
+let seq = 0
+const target = (name: string) => ({
+  name,
+  params: { uid: props.vup.uid },
+  query: { session: String(props.session.id) },
+})
+const open = () => router.push(target('streamer-songs'))
+const close = () => {
+  if (expanded.value) router.replace(target('streamer-danmaku'))
+}
+function search() {
+  page.value = 1
+  applied.value = keyword.value.trim()
+}
+async function loadHistory() {
+  if (!expanded.value) return
+  const current = ++seq
+  busy.value = true
+  historyError.value = false
   try {
-    const params: any = {
-      page: currentPage.value,
-      pageSize: pageSize.value
-    };
-    if (searchText.value) {
-      params.search = searchText.value;
-    }
-
-    if (viewMode.value === 'current' && store.currentSession && store.currentSession.user_name === selectedStreamer.value.user_name) {
-      // 仅获取当前场次
-      params.id = store.currentSession.id;
-    } else {
-      if (selectedStreamer.value.room_id) {
-        params.roomId = selectedStreamer.value.room_id;
-      } else {
-        const vup = store.getVupByUid(routeUid.value)
-          || store.vups.find(v => v.name === selectedStreamer.value?.user_name);
-
-        if (vup?.roomId) {
-          params.roomId = vup.roomId;
-        }
-
-        if (!params.roomId) {
-            ElMessage.warning('无法获取该主播的历史记录（缺少房间号）');
-            requests.value = [];
-            total.value = 0;
-            return;
-        }
-      }
-    }
-    
-    const res = await getSongRequests(params);
-    
-    // 检查返回结构是分页对象还是数组
-    if ('list' in res) {
-      requests.value = res.list;
-      total.value = res.total;
-    } else {
-      // 理论上 getSongRequests 内部已经做了兼容，这里以防万一
-      requests.value = res as unknown as SongRequest[];
-      total.value = requests.value.length;
-    }
-
-  } catch (error) {
-    console.error('Failed to fetch song requests:', error);
-    ElMessage.error('获取点歌记录失败');
+    const data = await getSongRequests({
+      ...(scope.value === 'all' ? { roomId: props.vup.roomId } : { id: props.session.id }),
+      page: page.value,
+      pageSize: 20,
+      search: applied.value,
+    })
+    if (seq !== current) return
+    records.value = data.list
+    total.value = data.total
+  } catch {
+    if (seq === current) historyError.value = true
   } finally {
-    loading.value = false;
+    if (seq === current) busy.value = false
   }
-};
-
-const formatDate = (timestamp: number) => {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString('zh-CN');
-};
-
-const formatTime = (timestamp: number) => {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleTimeString('zh-CN', { hour12: false });
-};
-
-
+}
+watch(scope, () => {
+  page.value = 1
+})
+watch([scope, page, applied, expanded], loadHistory, { immediate: true })
+async function locate(s: SongRequest) {
+  if (s.session_id && s.session_id !== props.session.id) {
+    await router.replace({
+      name: 'streamer-danmaku',
+      params: { uid: props.vup.uid },
+      query: { session: String(s.session_id), at: String(s.created_at) },
+    })
+    return
+  }
+  if (expanded.value) await router.replace(target('streamer-danmaku'))
+  emit('seek', s.created_at)
+}
 </script>
-
 <style scoped>
-.song-requests-container {
-  height: 100%;
-  overflow-y: auto;
-  padding: 20px;
-  background-color: var(--bg-primary);
+.song-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
 }
-
-.header-controls-teleported {
+.song-controls .el-input {
+  flex: 1 1 200px;
+}
+.song-history {
+  max-height: 55vh;
+  overflow: auto;
+  min-height: 90px;
+}
+.song-history button {
   display: flex;
   align-items: center;
-  gap: 15px;
+  justify-content: space-between;
+  gap: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-
-.streamer-selector {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.requests-content {
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-.stats-header {
-  display: flex;
-  gap: 15px;
-  margin-bottom: 20px;
-}
-
-.stats-card {
-  flex: 1;
-  background-color: var(--bg-secondary);
-  padding: 15px;
-  border-radius: 8px;
-  text-align: center;
-  border: 1px solid var(--border);
-}
-
-.stats-card .label {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-bottom: 5px;
-}
-
-.stats-card .value {
-  font-size: 20px;
-  font-weight: 700;
+.song-history button:hover {
   color: var(--el-color-primary);
 }
-
-.text-truncate {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.song-name {
-  font-weight: 500;
-  color: var(--el-color-primary);
-}
-
-:deep(.el-radio-button__inner:hover) {
-  color: var(--el-color-primary) !important;
-}
-
-:deep(.el-radio-button.is-active .el-radio-button__inner) {
-  background-color: var(--el-color-primary) !important;
-  border-color: var(--el-color-primary) !important;
-  box-shadow: -1px 0 0 0 var(--el-color-primary) !important;
-}
-
-:deep(.el-input.is-focus .el-input__wrapper) {
-  box-shadow: 0 0 0 1px var(--el-color-primary) !important;
-}
-
-:deep(.el-table__row:hover > td) {
-  background-color: var(--el-color-primary-light-9) !important;
-}
-
-:deep(.el-pagination.is-background .el-pager li:not(.is-disabled).is-active) {
-  background-color: var(--el-color-primary) !important;
-}
-
-.time-cell {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  line-height: 1.2;
-}
-
-.time-cell .date {
+.song-history button span:last-child {
+  text-align: right;
   font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.session-info {
-  margin-top: 4px;
-}
-
-.session-tag {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-}
-
-
-
-.empty-state {
-  padding: 40px 0;
-  display: flex;
-  justify-content: center;
-}
-
-@media (max-width: 768px) {
-  .header-controls-teleported {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    margin-bottom: 15px;
-    gap: 10px;
-    width: 100%;
-  }
-  
-  .streamer-selector {
-    width: 100%;
-    justify-content: space-between;
-  }
-  
-  .control-right {
-    width: 100%;
-  }
-  
-  .control-right .el-input {
-    width: 100% !important;
-  }
-}
-
-.pagination-container {
-  display: flex;
-  justify-content: center;
-  margin-top: 15px;
-  padding-bottom: 10px;
 }
 </style>

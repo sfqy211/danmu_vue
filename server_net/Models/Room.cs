@@ -28,6 +28,9 @@ public class Room
     [Column("playlist_url")]
     public string? PlaylistUrl { get; set; }
 
+    [Column("theme_config")]
+    public string? ThemeConfig { get; set; }
+
     [Column("sort_order")]
     public int SortOrder { get; set; } = 0;
 

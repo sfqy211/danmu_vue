@@ -133,7 +133,8 @@ public class AdminController : ControllerBase
                 Pid = proc?.Pid,
                 AccountUid = proc?.AccountUid,
                 Remark = room.Remark,
-                PlaylistUrl = room.PlaylistUrl
+                PlaylistUrl = room.PlaylistUrl,
+                ThemeConfig = room.ThemeConfig
             });
         }
 
@@ -180,6 +181,12 @@ public class AdminController : ControllerBase
                 return BadRequest(new { error = "主播已存在 (UID: " + uid + ")" });
             }
 
+            var (themeOk, normalizedTheme, themeErr) = NormalizeThemeConfig(dto.ThemeConfig);
+            if (!themeOk)
+            {
+                return BadRequest(new { error = themeErr });
+            }
+
             var room = new Room
             {
                 RoomId = realRoomId,
@@ -187,6 +194,7 @@ public class AdminController : ControllerBase
                 Uid = uid.ToString(),
                 Remark = dto.Remark,
                 PlaylistUrl = string.IsNullOrWhiteSpace(dto.PlaylistUrl) ? null : dto.PlaylistUrl.Trim(),
+                ThemeConfig = normalizedTheme,
                 AutoRecord = 1
             };
 
@@ -236,11 +244,42 @@ public class AdminController : ControllerBase
             room.PlaylistUrl = string.IsNullOrWhiteSpace(dto.PlaylistUrl) ? null : dto.PlaylistUrl.Trim();
         }
 
+        if (dto.ThemeConfig != null)
+        {
+            var (themeOk, normalizedTheme, themeErr) = NormalizeThemeConfig(dto.ThemeConfig);
+            if (!themeOk) return BadRequest(new { error = themeErr });
+            room.ThemeConfig = normalizedTheme;
+        }
+
         // If Name or Uid update is needed, handle it here.
         // For now, only Remark is explicitly requested.
 
         await _db.SaveChangesAsync();
         return Ok(new { success = true });
+    }
+
+    private static (bool Ok, string? Normalized, string? Error) NormalizeThemeConfig(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (true, null, null);
+        var trimmed = raw.Trim();
+        if (trimmed.Length > 4096) return (false, null, "主题配置内容过长");
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return (false, null, "主题配置必须是 JSON 对象");
+            }
+            if (!doc.RootElement.EnumerateObject().Any())
+            {
+                return (true, null, null);
+            }
+            return (true, trimmed, null);
+        }
+        catch (JsonException)
+        {
+            return (false, null, "主题配置 JSON 格式无效");
+        }
     }
 
     [HttpPost("process/start")]
@@ -1274,6 +1313,7 @@ public class RoomDto
     public string? Uid { get; set; }
     public string? Remark { get; set; }
     public string? PlaylistUrl { get; set; }
+    public string? ThemeConfig { get; set; }
 }
 
 public class SessionDto

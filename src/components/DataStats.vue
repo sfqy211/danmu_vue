@@ -89,6 +89,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { Menu, User, PieChart } from '@element-plus/icons-vue';
 import * as echarts from 'echarts';
 import StatsBase from './StatsBase.vue';
+import { chartTheme, watchChartTheme } from './encore/chartTheme';
 
 interface StatsItem {
   name: string;
@@ -169,7 +170,8 @@ const initChart = () => {
 };
 
 const updateChart = () => {
-  if (!chartInstance || viewMode.value !== 'pie') return;
+  if (!chartInstance || !pieChartRef.value || viewMode.value !== 'pie') return;
+  const theme = chartTheme(pieChartRef.value);
 
   const chartData = filteredData.value.map(item => ({
     name: item.name,
@@ -191,7 +193,12 @@ const updateChart = () => {
   const valueFormatter = props.type === 'revenue' ? '¥{c}' : '{c}';
 
   const option: echarts.EChartsOption = {
+    color: [theme.tone, theme.cool, '#f2b86d', '#72c2a7', '#9d89db', '#de7791', '#638bcd', '#a6adb8'],
+    backgroundColor: 'transparent',
+    textStyle: { color: theme.text },
     tooltip: {
+      ...theme.tooltip,
+      confine: true,
       trigger: 'item',
       formatter: `{b}: ${valueFormatter} ({d}%)`
     },
@@ -203,7 +210,9 @@ const updateChart = () => {
       orient: 'horizontal',
       itemWidth: 10,
       itemHeight: 10,
-      textStyle: { fontSize: 12 }
+      pageIconColor: theme.tone,
+      pageTextStyle: { color: theme.text },
+      textStyle: { fontSize: 12, color: theme.text }
     },
     series: [
       {
@@ -214,7 +223,7 @@ const updateChart = () => {
         avoidLabelOverlap: true,
         itemStyle: {
           borderRadius: 4,
-          borderColor: '#fff',
+          borderColor: theme.base,
           borderWidth: 1
         },
         label: {
@@ -222,8 +231,8 @@ const updateChart = () => {
           position: isMobile ? 'inner' : 'outside',
           formatter: isMobile ? '{b}' : `{b}: ${valueFormatter} ({d}%)`,
           fontSize: isMobile ? 10 : 14,
-          color: isMobile ? '#fff' : 'inherit',
-          textBorderColor: isMobile ? 'rgba(0,0,0,0.5)' : 'none',
+          color: isMobile ? '#fff' : theme.text,
+          textBorderColor: isMobile ? 'rgba(0,0,0,0.65)' : 'none',
           textBorderWidth: isMobile ? 2 : 0
         },
         emphasis: {
@@ -249,6 +258,7 @@ const updateChart = () => {
   chartInstance.setOption(option);
 };
 
+watchChartTheme(updateChart);
 watch([filteredData, topN, minValue], () => {
   if (viewMode.value === 'pie') {
     updateChart();

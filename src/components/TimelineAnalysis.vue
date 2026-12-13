@@ -9,6 +9,7 @@
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import * as echarts from 'echarts';
 import { useDanmakuStore } from '../stores/danmakuStore';
+import { chartTheme, watchChartTheme } from './encore/chartTheme';
 
 const store = useDanmakuStore();
 const chartRef = ref<HTMLElement | null>(null);
@@ -31,7 +32,8 @@ const initChart = async () => {
 };
 
 const updateChart = () => {
-  if (!chartInstance) return;
+  if (!chartInstance || !chartRef.value) return;
+  const theme = chartTheme(chartRef.value);
 
   let sortedKeys: string[] = [];
   let data: number[] = [];
@@ -55,11 +57,14 @@ const updateChart = () => {
     data = sortedKeys.map(k => timeMap.get(k) || 0);
   }
 
-  const option = {
+  const option: echarts.EChartsOption = {
+    backgroundColor: 'transparent',
+    textStyle: { color: theme.text },
     title: {
       text: '弹幕热度趋势',
       left: 'center',
       textStyle: {
+        color: theme.text,
         fontSize: isMobile.value ? 14 : 18
       }
     },
@@ -70,19 +75,25 @@ const updateChart = () => {
       containLabel: true
     },
     tooltip: {
+      ...theme.tooltip,
+      axisPointer: { lineStyle: { color: theme.muted } },
       trigger: 'axis',
       confine: true
     },
     xAxis: {
       type: 'category',
       data: sortedKeys,
+      axisLine: { lineStyle: { color: theme.line } },
       axisLabel: {
+        color: theme.muted,
         fontSize: isMobile.value ? 10 : 12
       }
     },
     yAxis: {
       type: 'value',
+      splitLine: { lineStyle: { color: theme.line } },
       axisLabel: {
+        color: theme.muted,
         fontSize: isMobile.value ? 10 : 12
       }
     },
@@ -95,7 +106,7 @@ const updateChart = () => {
           opacity: 0.3
         },
         itemStyle: {
-          color: '#0071e3'
+          color: theme.tone
         }
       }
     ]
@@ -121,6 +132,7 @@ const handleResize = () => {
   });
 };
 
+watchChartTheme(updateChart);
 watch([() => store.danmakuList, () => store.sessionSummary], () => {
   updateChart();
 });
@@ -144,7 +156,6 @@ watch([() => store.danmakuList, () => store.sessionSummary], () => {
 
 @media (max-width: 768px) {
   .analysis-wrapper {
-    height: calc(100vh - 54px);
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -154,8 +165,8 @@ watch([() => store.danmakuList, () => store.sessionSummary], () => {
   .chart-container {
     /* 强制旋转 90 度实现横屏效果 */
     position: absolute;
-    width: calc(100vh - 100px) !important; /* 减去边距 */
-    height: 100vw !important;
+    width: calc(100dvh - 100px) !important;
+    height: calc(100vw - 32px) !important;
     transform: rotate(90deg);
     transform-origin: center;
     z-index: 10;

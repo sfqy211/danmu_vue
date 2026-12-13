@@ -47,6 +47,7 @@ public class DanmakuController : ControllerBase
             autoRecord = room.AutoRecord,
             hasMonitor = room.AutoRecord == 1,
             playlistUrl = room.PlaylistUrl,
+            themeConfig = room.ThemeConfig,
             followers = room.Followers,
             guardNum = room.GuardNum,
             videoCount = room.VideoCount,
@@ -177,12 +178,13 @@ public class DanmakuController : ControllerBase
     }
 
     [HttpGet("danmaku")]
-    public async Task<IActionResult> GetDanmaku([FromQuery] int id, [FromQuery] int page = 1, [FromQuery] int pageSize = 200,
+    public async Task<IActionResult> GetDanmaku([FromQuery] int id, [FromQuery] DanmakuQuery query, [FromQuery] int page = 1, [FromQuery] int pageSize = 200,
         [FromQuery] bool excludeAvatar = false, [FromQuery] bool excludeWealthLevel = false, [FromQuery] bool excludeFanMedal = false)
     {
         try
         {
-            var result = await _service.GetDanmakuPagedAsync(id, page, pageSize, excludeAvatar, excludeWealthLevel, excludeFanMedal);
+            if (query.From > query.To) return BadRequest(new { error = "时间范围无效" });
+            var result = await _service.GetDanmakuPagedAsync(id, page, pageSize, excludeAvatar, excludeWealthLevel, excludeFanMedal, query);
             return Ok(result);
         }
         catch (Exception ex)
@@ -238,7 +240,8 @@ public class DanmakuController : ControllerBase
                       s => s.Id, 
                       (sr, s) => new { 
                           sr.Id, sr.UserName, sr.Uid, sr.SongName, sr.Singer, sr.CreatedAt, 
-                          session_title = s.Title, 
+                          session_id = s.Id,
+                          session_title = s.Title,
                           session_start_time = s.StartTime 
                       })
                 .ToListAsync();

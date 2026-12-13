@@ -1,18 +1,7 @@
 <template>
   <header class="top-nav" :class="{ 'is-scrolled': scrolled }">
     <div class="nav-inner">
-      <!-- Brand Logo -->
-      <button
-        type="button"
-        class="nav-logo"
-        aria-label="返回弹幕站首页"
-        @click="router.replace('/')"
-      >
-        <span class="logo-mark" aria-hidden="true">
-          <span class="logo-dot"></span>
-        </span>
-        <span class="logo-text">弹幕站</span>
-      </button>
+      <SiteLogo />
 
       <!-- Center: Quick VUP Switcher Capsule (Home only) -->
       <div v-if="showSwitcher && currentVup" class="nav-switcher-wrap">
@@ -111,6 +100,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ArrowDown, HomeFilled, List, Search } from '@element-plus/icons-vue';
 import { useDanmakuStore } from '../stores/danmakuStore';
+import SiteLogo from './SiteLogo.vue';
 
 withDefaults(
   defineProps<{
@@ -194,45 +184,6 @@ watch(popoverVisible, (open) => {
   align-items: center;
   padding: 0 var(--dm-space-6);
   gap: var(--dm-space-4);
-}
-
-/* Brand */
-.nav-logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  padding: 4px 6px 4px 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-family: inherit;
-}
-
-.logo-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #ff8eb0 0%, var(--dm-accent) 100%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(251, 114, 153, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
-.logo-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ffffff;
-}
-
-.logo-text {
-  color: var(--dm-on-media-1);
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
 }
 
 /* Quick Switcher Capsule */
@@ -377,10 +328,6 @@ watch(popoverVisible, (open) => {
   .nav-inner {
     padding: 0 var(--dm-space-4);
     gap: var(--dm-space-2);
-  }
-
-  .logo-text {
-    display: none;
   }
 
   .vup-capsule {

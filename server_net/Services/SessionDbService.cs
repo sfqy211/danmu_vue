@@ -520,55 +520,125 @@ var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource =
     /// </summary>
     public async Task<(List<DanmakuMessage> Messages, int Total)> GetPagedAsync(string sqliteRelativePath, int page, int pageSize)
     {
+        var data = await QueryPageAsync(sqliteRelativePath, Math.Max(1, page), Math.Max(1, pageSize), new());
+        return (data.Messages, data.Total);
+    }
+
+    public async Task<DanmakuPage> QueryPageAsync(string sqliteRelativePath, int page, int pageSize, DanmakuQuery query)
+    {
         var dbPath = ResolveAbsolutePath(sqliteRelativePath);
         if (!File.Exists(dbPath))
         {
-            return (new List<DanmakuMessage>(), 0);
+            return new([], 0, page, null, null);
         }
 
-        await using // SqliteConnectionStringBuilder handles special chars (e.g. ';') in file paths
-var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
+        await using var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
         await conn.OpenAsync();
 
         try
         {
-        await using var countCmd = conn.CreateCommand();
-        countCmd.CommandText = $"SELECT COUNT(*) FROM danmaku_messages WHERE type IN {DisplayableTypesSql} AND {GuardDedupSql}";
-        var total = Convert.ToInt32(await countCmd.ExecuteScalarAsync() ?? 0);
+            // 同一读快照用于计数、定位和内容读取，避免录制过程中新增消息造成错位。
+            using var tx = conn.BeginTransaction(deferred: true);
+            // 使用 +type 阻止 SQLite 在全量可见类型筛选上误走 idx_danmaku_type 导致全表 TEMP B-TREE 排序；
+            // 当指定具体 query.EventType 时，下方 AND type = @kind 仍可正常命中 idx_danmaku_type。
+            var visible = $"+type IN {DisplayableTypesSql} AND {GuardDedupSql}";
+            var where = visible;
+            var args = new Dictionary<string, object>();
+            if (!string.IsNullOrEmpty(query.Search))
+            {
+                where += " AND (instr(lower(text),lower(@term)) OR instr(lower(text_jpn),lower(@term)) OR instr(lower(name),lower(@term)))";
+                args["@term"] = query.Search;
+            }
+            if (!string.IsNullOrEmpty(query.Author))
+            {
+                where += " AND instr(lower(user),lower(@author))";
+                args["@author"] = query.Author;
+            }
+            if (!string.IsNullOrEmpty(query.AuthorUid))
+            {
+                where += " AND uid = @uid";
+                args["@uid"] = query.AuthorUid;
+            }
+            if (query.EventType == "gift") where += " AND type IN ('gift','gift_combo')";
+            else if (!string.IsNullOrEmpty(query.EventType))
+            {
+                where += " AND type = @kind";
+                args["@kind"] = query.EventType;
+            }
+            if (query.From is long from) { where += " AND timestamp >= @from"; args["@from"] = from; }
+            if (query.To is long to) { where += " AND timestamp <= @to"; args["@to"] = to; }
 
-        var safePageSize = Math.Max(1, pageSize);
-        var safePage = Math.Max(1, page);
-        var offset = (safePage - 1) * safePageSize;
+            List<long[]>? timeline = null;
+            if (query.IncludeTimeline)
+            {
+                timeline = [];
+                await using var bins = conn.CreateCommand();
+                bins.Transaction = tx;
+                bins.CommandText = $"SELECT timestamp / 60000 * 60000, COUNT(*) FROM danmaku_messages WHERE {visible} GROUP BY 1 ORDER BY 1";
+                await using var binReader = await bins.ExecuteReaderAsync();
+                while (await binReader.ReadAsync()) timeline.Add([binReader.GetInt64(0), binReader.GetInt64(1)]);
+            }
+            await using var countCmd = conn.CreateCommand();
+            countCmd.Transaction = tx;
+            foreach (var (key, value) in args) countCmd.Parameters.AddWithValue(key, value);
+            var ranks = "";
+            if (query.At is long at)
+            {
+                ranks = ", COUNT(CASE WHEN timestamp < @at OR (timestamp = @at AND id < @row) THEN 1 END)";
+                countCmd.Parameters.AddWithValue("@at", at);
+                countCmd.Parameters.AddWithValue("@row", query.RowId ?? 0);
+            }
+            countCmd.CommandText = $"SELECT COUNT(*){ranks} FROM danmaku_messages WHERE {where}";
+            int total, before;
+            await using (var count = await countCmd.ExecuteReaderAsync())
+            {
+                await count.ReadAsync();
+                total = count.GetInt32(0);
+                before = query.At.HasValue ? count.GetInt32(1) : 0;
+            }
+            var (resolvedPage, index) = query.Locate(page, pageSize, total, before);
 
-        await using var selectCmd = conn.CreateCommand();
-        selectCmd.CommandText = $"""
-            SELECT type, timestamp, user, uid, text, text_jpn, name, count, price, is_price_total,
-                   total_coin, guard_level, medal_level, medal_name, coin_type, duration, face, emots, dm_type, raw_command,
-                   ul_level, wealth_level,
-                   medal_anchor, medal_room_id, medal_guard_level, medal_is_light, medal_anchor_uid,
-                   message_id
-            FROM danmaku_messages
-            WHERE type IN {DisplayableTypesSql} AND {GuardDedupSql}
-            ORDER BY timestamp ASC, id ASC
-            LIMIT @pageSize OFFSET @offset;
-            """;
-        selectCmd.Parameters.AddWithValue("@pageSize", safePageSize);
-        selectCmd.Parameters.AddWithValue("@offset", offset);
+            await using var selectCmd = conn.CreateCommand();
+            selectCmd.Transaction = tx;
+            foreach (var (key, value) in args) selectCmd.Parameters.AddWithValue(key, value);
+            selectCmd.CommandText = $"""
+                SELECT type, timestamp, user, uid, text, text_jpn, name, count, price, is_price_total,
+                       total_coin, guard_level, medal_level, medal_name, coin_type, duration, face, emots, dm_type, raw_command,
+                       ul_level, wealth_level,
+                       medal_anchor, medal_room_id, medal_guard_level, medal_is_light, medal_anchor_uid,
+                       message_id, id
+                FROM danmaku_messages
+                WHERE {where}
+                ORDER BY timestamp ASC, id ASC
+                LIMIT @pageSize OFFSET @offset;
+                """;
+            selectCmd.Parameters.AddWithValue("@pageSize", pageSize);
+            selectCmd.Parameters.AddWithValue("@offset", (long)(resolvedPage - 1) * pageSize);
 
-        var messages = new List<DanmakuMessage>();
-        await using var reader = await selectCmd.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
-        {
-            messages.Add(ReadRowToMessage(reader));
-        }
+            var expectedCount = (int)Math.Min(pageSize, Math.Max(0L, total - (long)(resolvedPage - 1) * pageSize));
+            var messages = new List<DanmakuMessage>(expectedCount);
+            await using var reader = await selectCmd.ExecuteReaderAsync();
+            int[]? ordinals = null;
+            var idOrdinal = -1;
+            while (await reader.ReadAsync())
+            {
+                if (ordinals == null)
+                {
+                    ordinals = GetColumnOrdinals(reader);
+                    idOrdinal = reader.GetOrdinal("id");
+                }
+                var message = ReadRowToMessage(reader, ordinals);
+                message.RowId = reader.GetInt64(idOrdinal);
+                messages.Add(message);
+            }
 
-        return (messages, total);
+            return new(messages, total, resolvedPage, index, timeline);
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("no such table"))
         {
             // Migrated .db may be an empty shell if migration failed; return empty
             _logger.LogWarning("Table danmaku_messages missing in {DbPath}, returning empty result", dbPath);
-            return (new List<DanmakuMessage>(), 0);
+            return new([], 0, page, null, null);
         }
     }
 
@@ -603,9 +673,11 @@ var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource =
         try
         {
             await using var reader = await cmd.ExecuteReaderAsync();
+            int[]? ordinals = null;
             while (await reader.ReadAsync())
             {
-                messages.Add(ReadRowToMessage(reader));
+                ordinals ??= GetColumnOrdinals(reader);
+                messages.Add(ReadRowToMessage(reader, ordinals));
             }
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("no such table"))
@@ -732,14 +804,18 @@ var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource =
         "medal_is_light", "medal_anchor_uid", "message_id"
     ];
 
-    private static DanmakuMessage ReadRowToMessage(SqliteDataReader reader)
+    private static int[] GetColumnOrdinals(SqliteDataReader reader)
     {
-        // Issue #15: Cache ordinals before the loop (called from a loop context)
         var ordinals = new int[ColumnNames.Length];
         for (var i = 0; i < ColumnNames.Length; i++)
         {
             ordinals[i] = reader.GetOrdinal(ColumnNames[i]);
         }
+        return ordinals;
+    }
+
+    private static DanmakuMessage ReadRowToMessage(SqliteDataReader reader, int[] ordinals)
+    {
 
         var type = reader.GetString(ordinals[0]); // type
         var mappedType = type switch

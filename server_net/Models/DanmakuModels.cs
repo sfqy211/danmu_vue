@@ -2,6 +2,8 @@ namespace Danmu.Server.Models;
 
 public class DanmakuMessage
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long RowId { get; set; }
     public string Type { get; set; } = "comment";
     /// <summary>B 站消息唯一 ID，多节点采集去重用；历史数据为空。</summary>
     public string? MessageId { get; set; }

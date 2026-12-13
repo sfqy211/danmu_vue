@@ -1,40 +1,21 @@
 <template>
-  <div class="danmaku-container" v-loading="loading"
+  <div class="danmaku-container full-mode" :style="{'--full-font': (store.zoomLevel / 100 * 14)+'px'}"
     @mousemove="onMouseMove" @mouseup="stopResize" @mouseleave="stopResize"
     @touchmove="onTouchMove" @touchend="stopResize" @touchcancel="stopResize">
 
-    <div v-if="!currentSession && !loading" class="empty-state">
-      <div class="empty-picker-wrap">
-        <RecentSessions
-          :sessions="recentSessions"
-          :loading="recentSessionsLoading"
-          :live-session-id="recentLiveSessionId"
-          :limit="6"
-          variant="plain"
-          :show-view-all="false"
-          title="选择一场直播开始回放"
-          @select="handleSelectRecentSession"
-        />
-        <div class="empty-picker-footer">
-          <el-button type="primary" plain @click="store.toggleSidebar">打开侧边栏查看更多</el-button>
-        </div>
-      </div>
+    <div class="full-controls">
+      <form class="full-find" @submit.prevent="applySearchQuery">
+        <input type="search" v-model="keyword" placeholder="搜索整场弹幕" maxlength="200" aria-label="全场关键词"/>
+        <input type="search" v-model="author" placeholder="用户名或 UID" maxlength="100" aria-label="全场用户"/>
+        <button>搜索</button>
+        <button type="button" v-if="filtering" @click="clearFilters">清空</button>
+      </form>
+      <button v-if="isMobile || isLeftHidden || isRightHidden" @click="restorePanes">双栏</button>
+      <small>{{danmakuList.length.toLocaleString()}} / {{total.toLocaleString()}}</small>
+      <button v-if="failed || hasMore" :disabled="loading" @click="loadMore(!initialized)">{{failed?'加载失败，重试':loading?'加载中…':'加载更多'}}</button>
     </div>
-
-    <div v-else-if="!isDanmakuLoaded && !loading" class="load-placeholder">
-      <div class="load-card">
-        <div class="load-icon">💬</div>
-        <h3>已加载统计数据</h3>
-        <p>该场次共有 {{ totalDanmaku }} 条弹幕</p>
-        <p v-if="summaryTotalPrice !== null" class="summary-price">营收总额 <span class="price-value">¥{{ formatPrice(summaryTotalPrice) }}</span></p>
-        <el-button type="primary" size="large" :loading="danmakuLoading" @click="store.fetchDanmaku">
-          查询弹幕列表
-        </el-button>
-      </div>
-    </div>
-
-    <!-- ═══════════════ FOUR-ZONE SPLIT LAYOUT ═══════════════ -->
-    <div v-else ref="splitContainer" class="split-container" :class="{ 'is-mobile': isMobile, 'is-resizing': isResizing }">
+    <div ref="splitContainer" class="split-container" :class="{ 'is-mobile': isMobile, 'is-resizing': isResizing }"
+      v-loading="loading && !initialized" element-loading-text="正在加载弹幕…">
 
       <!-- ─── LEFT SECTION (flex column: top / bottom) ─── -->
       <div class="column-side column-left-section"
@@ -71,7 +52,7 @@
             </div>
             </div>
           </div>
-          <div v-if="normalList.length === 0" class="pane-empty">暂无普通弹幕</div>
+          <div v-if="initialized && normalList.length === 0" class="pane-empty">暂无普通弹幕</div>
         </div>
 
       </div>
@@ -129,6 +110,7 @@
                     </div>
                     <div class="sc-header-info">
                       <div class="sc-header-top">
+                        <img v-if="store.showWealthLevel && getWealthLevelUrl(virtualItem.item.wealthLevel)" class="wealth-level-img" :src="getWealthLevelUrl(virtualItem.item.wealthLevel)" :alt="'财' + virtualItem.item.wealthLevel" />
                         <FansMedal v-if="store.showFanMedal" :item="virtualItem.item" />
                         <span class="sc-username" @click="openUserMenu($event, virtualItem.item)">{{ virtualItem.item.user }}</span>
                       </div>
@@ -165,6 +147,8 @@
                   </div>
                   <div class="guard-content">
                     <div class="guard-top-row">
+                      <img v-if="store.showWealthLevel && getWealthLevelUrl(virtualItem.item.wealthLevel)" class="wealth-level-img" :src="getWealthLevelUrl(virtualItem.item.wealthLevel)" :alt="'财' + virtualItem.item.wealthLevel" />
+                      <FansMedal v-if="store.showFanMedal" :item="virtualItem.item" />
                       <span class="guard-username" @click="openUserMenu($event, virtualItem.item)">{{ virtualItem.item.user }}</span>
                     </div>
                     <div class="guard-price-row">
@@ -201,7 +185,7 @@
             </div>
           </div>
         </div>
-        <div v-if="filteredMonetaryList.length === 0" class="pane-empty">暂无付费互动</div>
+        <div v-if="initialized && filteredMonetaryList.length === 0" class="pane-empty">暂无付费互动</div>
       </div>
     </div>
 
@@ -227,16 +211,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useVirtualizer, measureElement } from '@tanstack/vue-virtual';
 import { useDanmakuStore } from '../stores/danmakuStore';
-import { storeToRefs } from 'pinia';
-import type { Danmaku, SessionInfo } from '../api/danmaku';
+import {getSessionDanmaku,type Danmaku,type MessageQuery} from '../api/danmaku';
 import FansMedal from './FansMedal.vue';
-import RecentSessions from './home/RecentSessions.vue';
-import { useVupSessions } from '../composables/useVupSessions';
-
 import { getWealthLevelUrl } from '../constants/wealthLevel';
 import { getGuardIconUrl } from '../constants/guardIcon';
 import { renderTextWithEmoticons } from '../utils/emoticon';
@@ -253,55 +232,78 @@ function escapeHtml(str: string): string {
 
 
 const store = useDanmakuStore();
-const route = useRoute();
-const router = useRouter();
-const {
-  danmakuList,
-  loading,
-  danmakuLoading,
-  isDanmakuLoaded,
-  currentSession,
-  totalDanmaku,
-  sessionSummary,
-  searchText
-} = storeToRefs(store);
+const props=defineProps<{sessionId:number}>()
+const danmakuList=shallowRef<Danmaku[]>([])
+const keyword=ref(''),author=ref('')
+const loading=ref(false),failed=ref(false),initialized=ref(false),total=ref(0)
+const fetchedCount=ref(0),exhausted=ref(false)
+const hasMore=computed(()=>!exhausted.value && (!initialized.value || fetchedCount.value < total.value))
+const query=shallowRef<MessageQuery>({})
+const filtering=computed(()=>!!(query.value.search||query.value.author||query.value.authorUid))
+let controller:AbortController|undefined
 
-const routeVup = computed(() => {
-  const uid = Array.isArray(route.params.uid) ? route.params.uid[0] : route.params.uid;
-  return store.getVupByUid(uid) ?? store.currentVup;
-});
+// 首屏先取 500 条快速出图，随后后台平滑补齐至 2000 条，后续按 2000 条/批滚动或手动加载。
+// 每批 offset = (page - 1) * pageSize 严格衔接，无需改动后端分页契约。
+const AUTO_PREFETCH_TARGET = 2000
+function getNextBatch(loaded: number): { page: number; pageSize: number } {
+  if (loaded === 0) return { page: 1, pageSize: 500 }
+  if (loaded === 500) return { page: 2, pageSize: 500 }
+  if (loaded === 1000) return { page: 2, pageSize: 1000 }
+  return { page: Math.floor(loaded / 2000) + 1, pageSize: 2000 }
+}
 
-const { recent: recentSessions, loading: recentSessionsLoading, liveSessionId: recentLiveSessionId } = useVupSessions(routeVup);
-
-const handleSelectRecentSession = (session: SessionInfo) => {
-  store.loadSession(session);
-  router.replace({ query: { ...route.query, session: String(session.id) } });
-};
-
-// ==================== Debounced Search ====================
-const debouncedSearchText = ref('');
-let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-watch(searchText, (val) => {
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(() => {
-    debouncedSearchText.value = val;
-  }, 300);
-});
-
-// Clear failed avatar URLs when session changes to prevent unbounded growth
-watch(currentSession, () => {
-  failedAvatarUrls.value = new Set();
-  avatarUrlCache.clear();
-});
-
-// ==================== Helpers ====================
-
-const summaryTotalPrice = computed(() => {
-  const gs = sessionSummary.value?.giftSummary;
-  if (!gs) return null;
-  return gs.totalPrice ?? gs.TotalPrice ?? null;
-});
+async function loadMore(autoPrefetch = false){
+  if(loading.value||!hasMore.value)return
+  const activeController=new AbortController()
+  controller=activeController
+  const {signal}=activeController
+  const { page: reqPage, pageSize } = getNextBatch(fetchedCount.value)
+  loading.value=true
+  failed.value=false
+  let shouldContinuePrefetch = false
+  try {
+    const data=await getSessionDanmaku(props.sessionId,reqPage,pageSize,query.value,signal)
+    if(signal.aborted)return
+    const combined=danmakuList.value.slice()
+    // 保留旧录制中相邻双语 SC 的合并，含分页边界。
+    for(const msg of data.danmaku){
+      const prev=combined.at(-1)
+      if(msg.isSC && prev?.isSC && msg.uid===prev.uid && msg.price===prev.price &&
+        Math.abs(msg.timestamp-prev.timestamp)<=2000 && msg.content!==prev.content && !prev.contentJpn){
+        combined[combined.length-1]={...prev,contentJpn:msg.content}
+      }else combined.push(msg)
+    }
+    danmakuList.value=combined
+    total.value=data.total
+    fetchedCount.value+=data.danmaku.length
+    initialized.value=true
+    if(data.danmaku.length < pageSize || fetchedCount.value >= data.total){
+      exhausted.value=true
+    } else if(autoPrefetch && fetchedCount.value < AUTO_PREFETCH_TARGET){
+      shouldContinuePrefetch = true
+    }
+  } catch {
+    if(!signal.aborted)failed.value=true
+  } finally {
+    if(!signal.aborted)loading.value=false
+  }
+  if(shouldContinuePrefetch && !signal.aborted){
+    void loadMore(true)
+  }
+}
+function applySearchQuery(){
+  controller?.abort()
+  const user=author.value.trim()
+  query.value={search:keyword.value.trim()||undefined,...(/^\d+$/.test(user)?{authorUid:user}:{author:user||undefined})}
+  loading.value=false
+  initialized.value=false;fetchedCount.value=0;exhausted.value=false;total.value=0
+  danmakuList.value=[]
+  normalScroller.value?.scrollTo(0,0)
+  monetaryScroller.value?.scrollTo(0,0)
+  loadMore(true)
+}
+function clearFilters(){keyword.value=author.value='';applySearchQuery()}
+function restorePanes(){flexLeft.value=flexRight.value=5}
 
 const getEventType = (d: Danmaku): string => {
   if (d.type) return d.type;
@@ -409,50 +411,7 @@ const isAvatarFailed = (face?: string): boolean => {
   return normalized ? failedAvatarUrls.value.has(normalized) : false;
 };
 
-// ==================== Hidden Users (Block List) ====================
-
-const applyHiddenUsers = (list: Danmaku[]) => {
-  if (store.hiddenUsers.size === 0) return list;
-  return list.filter(d => !store.hiddenUsers.has(d.uid));
-};
-
 // ==================== Computed filtered lists ====================
-
-const applySearch = (list: Danmaku[], searchFields: ('content' | 'user' | 'name')[]) => {
-  if (!debouncedSearchText.value) return list;
-  const lower = debouncedSearchText.value.toLowerCase();
-  return list.filter(d =>
-    searchFields.some(f => {
-      const val = d[f];
-      return val && val.toLowerCase().includes(lower);
-    })
-  );
-};
-
-/** Left top: DANMU_MSG → type === 'comment' */
-const normalList = computed(() => {
-  let list = danmakuList.value.filter(d => getEventType(d) === 'comment');
-  list = applyHiddenUsers(list);
-  return applySearch(list, ['content', 'user']);
-});
-
-/** Left bottom: INTERACT_WORD, ROOM_CHANGE, enter, follow, share */
-/** Middle: SUPER_CHAT_MESSAGE / JPN → type === 'super_chat' */
-const scList = computed(() => {
-  let list = danmakuList.value.filter(d => getEventType(d) === 'super_chat');
-  list = applyHiddenUsers(list);
-  return applySearch(list, ['content', 'user']);
-});
-
-/** Right: SEND_GIFT, GUARD_BUY, COMBO_SEND */
-const giftList = computed(() => {
-  let list = danmakuList.value.filter(d => {
-    const t = getEventType(d);
-    return t === 'give_gift' || t === 'guard' || t === 'gift_combo';
-  });
-  list = applyHiddenUsers(list);
-  return applySearch(list, ['content', 'user', 'name']);
-});
 
 /** Compute the actual total price for a single gift record */
 const actualTotalPrice = (d: Danmaku): number => {
@@ -468,33 +427,59 @@ const unitPrice = (d: Danmaku): number => {
   return d.price;
 };
 
-/** Group consecutive gifts with same user + name (give_gift & gift_combo treated as same) */
-const groupedGiftList = computed(() => {
-  const result: Danmaku[] = [];
-  for (const d of giftList.value) {
-    const prev = result[result.length - 1];
+/** Single-pass split of danmakuList into normal comments and chronologically merged monetary items */
+const partitionedLists = computed(() => {
+  const hidden = store.hiddenUsers;
+  const hasHidden = hidden.size > 0;
+  const normal: Danmaku[] = [];
+  const scs: Danmaku[] = [];
+  const groupedGifts: Danmaku[] = [];
+
+  for (const d of danmakuList.value) {
+    if (hasHidden && hidden.has(d.uid)) continue;
     const t = getEventType(d);
-    const prevType = prev ? getEventType(prev) : '';
-    if (prev && t !== 'guard' && prevType !== 'guard'
-        && prev.user === d.user && prev.name === d.name) {
-      const prevTotal = actualTotalPrice(prev);
-      const currTotal = actualTotalPrice(d);
-      const prevCount = prev.count || 1;
-      const currCount = d.count || 1;
-      const totalCount = prevCount + currCount;
-      const total = prevTotal + currTotal;
-      const merged = { ...prev };
-      merged.count = totalCount;
-      merged.type = 'give_gift'; // normalize to give_gift for unified rendering
-      merged.price = total;
-      merged.isPriceTotal = true;
-      result[result.length - 1] = merged;
-    } else {
-      result.push({ ...d });
+    if (t === 'comment') {
+      normal.push(d);
+    } else if (t === 'super_chat') {
+      scs.push(d);
+    } else if (t === 'give_gift' || t === 'guard' || t === 'gift_combo') {
+      const prev = groupedGifts[groupedGifts.length - 1];
+      const prevType = prev ? getEventType(prev) : '';
+      if (prev && t !== 'guard' && prevType !== 'guard'
+          && prev.uid === d.uid && prev.user === d.user && prev.name === d.name) {
+        const totalCount = (prev.count || 1) + (d.count || 1);
+        const totalAmount = actualTotalPrice(prev) + actualTotalPrice(d);
+        groupedGifts[groupedGifts.length - 1] = {
+          ...prev,
+          count: totalCount,
+          type: 'give_gift',
+          price: totalAmount,
+          isPriceTotal: true,
+        };
+      } else {
+        groupedGifts.push(d);
+      }
     }
   }
-  return result;
+
+  // Merge two already-sorted lists (scs & groupedGifts) in linear O(M) time
+  const monetary: Danmaku[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < scs.length && j < groupedGifts.length) {
+    if (scs[i].timestamp <= groupedGifts[j].timestamp) {
+      monetary.push(scs[i++]);
+    } else {
+      monetary.push(groupedGifts[j++]);
+    }
+  }
+  while (i < scs.length) monetary.push(scs[i++]);
+  while (j < groupedGifts.length) monetary.push(groupedGifts[j++]);
+
+  return { normal, monetary };
 });
+
+const normalList = computed(() => partitionedLists.value.normal);
 
 // ==================== Monetary Filters ====================
 
@@ -502,13 +487,10 @@ const showSC = ref(true);
 const showGift = ref(true);
 const showGuard = ref(true);
 
-const combinedMonetaryList = computed(() => {
-  const combined = [...scList.value, ...groupedGiftList.value];
-  return combined.sort((a, b) => a.timestamp - b.timestamp);
-});
-
 const filteredMonetaryList = computed(() => {
-  return combinedMonetaryList.value.filter(d => {
+  const list = partitionedLists.value.monetary;
+  if (showSC.value && showGift.value && showGuard.value) return list;
+  return list.filter(d => {
     const t = getEventType(d);
     if (t === 'super_chat') return showSC.value;
     if (t === 'guard') return showGuard.value;
@@ -532,6 +514,7 @@ const monetaryScroller = ref<HTMLElement | null>(null);
 
 const normalVirtualizer = useVirtualizer(computed(() => ({
   count: normalList.value.length,
+  getItemKey: (index: number) => normalList.value[index]?.id ?? index,
   getScrollElement: () => normalScroller.value,
   estimateSize: () => NORMAL_ROW_HEIGHT,
   overscan: 10,
@@ -540,6 +523,7 @@ const normalVirtualizer = useVirtualizer(computed(() => ({
 
 const monetaryVirtualizer = useVirtualizer(computed(() => ({
   count: filteredMonetaryList.value.length,
+  getItemKey: (index: number) => filteredMonetaryList.value[index]?.id ?? index,
   getScrollElement: () => monetaryScroller.value,
   estimateSize: (index: number) => {
     const item = filteredMonetaryList.value[index];
@@ -556,24 +540,24 @@ const monetaryVirtualizer = useVirtualizer(computed(() => ({
 const normalVirtualItems = computed(() => {
   const items = normalVirtualizer.value.getVirtualItems();
   const list = normalList.value;
-  return items.map((vi: any) => ({ ...vi, item: list[vi.index] }));
+  return items.filter(vi=>list[vi.index]).map((vi: any) => ({ ...vi, item: list[vi.index] }));
 });
 
 const monetaryVirtualItems = computed(() => {
   const items = monetaryVirtualizer.value.getVirtualItems();
   const list = filteredMonetaryList.value;
-  return items.map((vi: any) => ({ ...vi, item: list[vi.index] }));
+  return items.filter(vi=>list[vi.index]).map((vi: any) => ({ ...vi, item: list[vi.index] }));
 });
 
 // ==================== Scroll / Load More ====================
 
 const onNormalScroll = (e: Event) => {
   const t = e.target as HTMLElement;
-  if (t.scrollTop + t.clientHeight >= t.scrollHeight - 50) store.loadMore();
+  if (t.scrollTop + t.clientHeight >= t.scrollHeight - 400) loadMore();
 };
 const onMonetaryScroll = (e: Event) => {
   const t = e.target as HTMLElement;
-  if (t.scrollTop + t.clientHeight >= t.scrollHeight - 50) store.loadMore();
+  if (t.scrollTop + t.clientHeight >= t.scrollHeight - 400) loadMore();
 };
 
 // ==================== Shared User Menu ====================
@@ -600,7 +584,7 @@ const onUserMenuCommand = (command: string) => {
   const user = activeUser.value.user;
   const uid = activeUser.value.uid;
   switch (command) {
-    case 'filter': store.searchText = user; break;
+    case 'filter': keyword.value='';author.value=uid||user;applySearchQuery();break;
     case 'hide': store.toggleHideUser(uid, user); break;
     case 'profile': if (uid) window.open(`https://space.bilibili.com/${uid}`, '_blank'); break;
     case 'laplace': if (uid) window.open(`https://laplace.live/user/${uid}`, '_blank'); break;
@@ -635,6 +619,7 @@ const isTopHidden = computed(() => flexTop.value < MIN_FLEX);
 
 // On mobile, hide right (gifts) by default
 onMounted(() => {
+  loadMore(true);
   updateMobileStatus();
   if (isMobile.value) {
     flexRight.value = 0;
@@ -751,7 +736,8 @@ onUnmounted(() => {
   window.removeEventListener('touchend', stopResize);
   window.removeEventListener('touchcancel', stopResize);
   if (rafId) cancelAnimationFrame(rafId);
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  controller?.abort();
+  stopResize();
 });
 </script>
 
@@ -764,55 +750,6 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.empty-state {
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background-color: var(--bg-primary);
-  overflow-y: auto;
-  padding: 24px 16px;
-}
-
-.empty-picker-wrap {
-  width: 100%;
-  max-width: 640px;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.empty-picker-footer {
-  display: flex;
-  justify-content: center;
-}
-
-.load-placeholder {
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background-color: var(--bg-primary);
-}
-
-.load-card {
-  text-align: center;
-  padding: 40px;
-  background: var(--bg-secondary);
-  border-radius: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  max-width: 400px;
-  width: 90%;
-}
-
-.load-icon { font-size: 48px; margin-bottom: 16px; }
-.load-card h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 1.2rem; }
-.load-card p { margin: 0 0 8px; color: var(--text-secondary); font-size: 0.9rem; }
-.load-card .summary-price { margin-bottom: 24px; }
-.load-card .price-value { font-weight: 700; color: #E2B52B; font-size: 1.1rem; }
-
-/* ═══════ Split Container ═══════ */
 .split-container {
   flex: 1;
   display: flex;
@@ -1502,4 +1439,62 @@ html:not(.dark-mode):not(.dark) .guard-avatar-wrap {
   object-fit: contain;
 }
 
+.full-mode {
+  --bg-primary:var(--base);
+  --bg-secondary:var(--soft);
+  --text-primary:var(--fg);
+  --text-secondary:var(--minor);
+  --text-tertiary:var(--minor);
+  --border:var(--rule);
+  --el-color-primary:var(--tone);
+  --el-color-primary-light-9:var(--soft);
+  --el-mask-color:color-mix(in srgb, color-mix(in srgb, var(--base) 90%, var(--tone) 10%) 92%, transparent);
+  --gift-name:var(--hot);
+  height: max(520px, calc(100dvh - 116px));
+  min-height:0;
+}
+.full-mode :deep(.el-loading-mask) {
+  background-color: var(--el-mask-color);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.full-mode :deep(.el-loading-spinner .path) {
+  stroke: var(--tone);
+}
+.full-mode :deep(.el-loading-spinner .el-loading-text) {
+  color: var(--minor);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.full-controls,.full-find{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.full-controls{padding:4px 0 10px;flex:none}
+.full-find{margin-right:auto}
+.full-mode .full-controls button{font-size:13px;color:var(--tone);min-height:33px}
+.full-mode .filter-btn.active{color:var(--ink);background:var(--tone);border-color:var(--tone)}
+.full-mode .sc-card-header{color:#192744;--text-primary:#192744}
+.full-mode .sc-time{opacity:.82}
+.full-mode .sc-username,.full-mode .guard-username{color:inherit}
+.full-mode .guard-top-row{color:inherit}
+.full-mode .sc-price{filter:brightness(.75)}
+.full-mode .dm-user{margin-right:4px}
+.full-mode .dm-message{margin-left:4px}
+.full-mode .dm-meta{gap:4px}
+.full-mode .total-price{color:var(--tone)}
+.full-mode .full-controls input{background:var(--soft);padding:7px 10px;width:145px;font-size:13px;border:1px solid var(--rule);border-radius:6px}
+.full-mode input::placeholder{color:var(--minor)}
+.full-mode .danmaku-item{font-size:var(--full-font);overflow-wrap:anywhere}
+.full-mode .dm-time{opacity:1;font-size:.83em;min-width:auto}
+.full-mode .dm-user{font-size:.94em;white-space:normal;max-width:none;overflow-wrap:anywhere}
+.full-mode .dm-message{font-size:1em}
+.full-mode :is(.dm-info,.guard-top-row,.sc-header-top,.pane-header){flex-wrap:wrap;max-width:100%;height:auto;row-gap:3px}
+.full-mode .resizer.resizer-v{min-width:5px}
+.full-mode .is-mobile .resizer.resizer-v{min-height:8px}
+.full-mode .pane-header{font-size:14px;gap:5px;padding:5px 9px}
+.full-mode :is(.sc-username,.guard-username){white-space:normal;overflow:visible}
+@media(max-width:768px){
+ .full-mode{height:max(480px,calc(100dvh - 160px))}
+ .full-controls,.full-find{gap:5px}
+ .full-find{order:4;flex:1 1 100%}
+ .full-mode .full-controls input{min-width:0;flex:1;font-size:13px}
+}
 </style>

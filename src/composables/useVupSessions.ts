@@ -10,7 +10,6 @@ export interface VupSessionStats {
 }
 
 const CACHE_TTL_MS = 60_000;
-const DAYS_90_MS = 90 * 24 * 60 * 60 * 1000;
 const DAYS_30_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_OPEN_SESSION_MS = 72 * 60 * 60 * 1000;
 
@@ -92,9 +91,10 @@ export function useVupSessions(vup: Ref<VupInfo | null | undefined>) {
     }
 
     loading.value = true;
+    sessions.value = [];
     try {
-      const startTime = Date.now() - DAYS_90_MS;
-      const list = await getSessions({ roomId, startTime });
+      // 仅索引元数据，保留旧场次深链与按日期检索。
+      const list = await getSessions({ roomId });
       const sorted = [...list].sort((a, b) => (b.start_time || 0) - (a.start_time || 0));
       sessionsCache.set(roomId, { at: Date.now(), data: sorted });
       if (seq === reqSeq) {
@@ -177,6 +177,10 @@ export function useVupSessions(vup: Ref<VupInfo | null | undefined>) {
 
   return {
     sessions,
+    reload: () => {
+      if (vup.value) sessionsCache.delete(vup.value.roomId);
+      return fetchForVup(vup.value);
+    },
     recent,
     latest,
     liveSessionId,

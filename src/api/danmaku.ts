@@ -82,6 +82,7 @@ const normalizeSongRequest = (request: any): SongRequest => {
     song_name: request.song_name ?? request.songName ?? request.SongName ?? '',
     singer: request.singer ?? request.Singer ?? '',
     created_at: toNumber(request.created_at ?? request.createdAt ?? request.CreatedAt) ?? 0,
+    session_id: toNumber(request.session_id ?? request.sessionId ?? request.SessionId),
     session_title: request.session_title ?? request.sessionTitle ?? request.SessionTitle,
     session_start_time: toNumber(request.session_start_time ?? request.sessionStartTime ?? request.SessionStartTime)
   };
@@ -96,6 +97,7 @@ export interface FileInfo {
 
 export interface Danmaku {
   id: string; // 唯一 ID
+  rowId?: number;
   type?: string;
   rawCommand?: string;
   user: string;
@@ -155,6 +157,50 @@ export interface StreamerInfo {
   room_id?: string;
 }
 
+export interface VupThemeConfig {
+  mode?: 'dark' | 'light';
+  layout?: 'left' | 'right';
+  sign?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  bgColor?: string;
+  heroImageUrl?: string;
+}
+
+export const parseThemeConfig = (raw: unknown): VupThemeConfig | undefined => {
+  if (!raw) return undefined;
+  let obj: any = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+
+  const cleanStr = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const cleanHex = (v: unknown) => {
+    const s = cleanStr(v);
+    return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(s) ? s : '';
+  };
+  const mode = obj.mode === 'light' || obj.mode === 'dark' ? obj.mode : undefined;
+  const layout = obj.layout === 'left' || obj.layout === 'right' ? obj.layout : undefined;
+  const sign = cleanStr(obj.sign) || undefined;
+  const primaryColor = cleanHex(obj.primaryColor) || undefined;
+  const secondaryColor = cleanHex(obj.secondaryColor) || undefined;
+  const bgColor = cleanHex(obj.bgColor) || undefined;
+  const rawHero = cleanStr(obj.heroImageUrl);
+  const heroImageUrl = /^(https?:\/\/|\/)/i.test(rawHero) ? rawHero : undefined;
+
+  if (!mode && !layout && !sign && !primaryColor && !secondaryColor && !bgColor && !heroImageUrl) {
+    return undefined;
+  }
+  return { mode, layout, sign, primaryColor, secondaryColor, bgColor, heroImageUrl };
+};
+
 export interface VupInfo {
   id: number;
   uid: string;
@@ -163,6 +209,7 @@ export interface VupInfo {
   autoRecord: number;
   hasMonitor: boolean;
   playlistUrl: string;
+  themeConfig?: VupThemeConfig;
   followers?: number;
   guardNum?: number;
   videoCount?: number;
@@ -183,6 +230,7 @@ const normalizeVup = (vup: any): VupInfo => {
   const autoRecord = toNumber(vup.auto_record ?? vup.autoRecord ?? vup.AutoRecord) ?? 0;
   const hasMonitor = Boolean(vup.hasMonitor ?? vup.HasMonitor ?? autoRecord === 1);
   const playlistUrl = (vup.playlist_url ?? vup.playlistUrl ?? vup.PlaylistUrl ?? '').toString().trim();
+  const themeConfig = parseThemeConfig(vup.theme_config ?? vup.themeConfig ?? vup.ThemeConfig);
 
   return {
     id: toNumber(vup.id ?? vup.Id) ?? 0,
@@ -192,6 +240,7 @@ const normalizeVup = (vup: any): VupInfo => {
     autoRecord,
     hasMonitor,
     playlistUrl,
+    themeConfig,
     followers: toNumber(vup.followers ?? vup.Followers),
     guardNum: toNumber(vup.guard_num ?? vup.guardNum ?? vup.GuardNum),
     videoCount: toNumber(vup.video_count ?? vup.videoCount ?? vup.VideoCount),
@@ -236,13 +285,26 @@ export const getSessionsTotal = async (
   return res.data;
 };
 
-export const getSessionDanmaku = async (sessionId: number, page: number = 1, pageSize: number = 100, options?: { excludeAvatar?: boolean; excludeWealthLevel?: boolean; excludeFanMedal?: boolean; excludeEmoticon?: boolean }) => {
-  const params: Record<string, any> = { id: sessionId, page, pageSize };
-  if (options?.excludeAvatar) params.excludeAvatar = true;
-  if (options?.excludeWealthLevel) params.excludeWealthLevel = true;
-  if (options?.excludeFanMedal) params.excludeFanMedal = true;
-  if (options?.excludeEmoticon) params.excludeEmoticon = true;
-  const res = await api.get<any>(`/danmaku`, { params });
+export interface MessageQuery {
+  search?: string;
+  author?: string;
+  authorUid?: string;
+  eventType?: 'comment' | 'super_chat' | 'gift' | 'guard';
+  from?: number;
+  to?: number;
+  at?: number;
+  rowId?: number;
+  last?: boolean;
+  includeTimeline?: boolean;
+  excludeAvatar?: boolean;
+  excludeWealthLevel?: boolean;
+  excludeFanMedal?: boolean;
+  excludeEmoticon?: boolean;
+}
+
+export const getSessionDanmaku = async (sessionId: number, page = 1, pageSize = 100, options?: MessageQuery, signal?: AbortSignal) => {
+  const params = { id: sessionId, page, pageSize, ...options };
+  const res = await api.get<any>('/danmaku', { params, signal });
 
   const formatTime = (seconds: number) => {
     if (!Number.isFinite(seconds)) return '00:00';
@@ -263,19 +325,20 @@ export const getSessionDanmaku = async (sessionId: number, page: number = 1, pag
 
   const danmaku: Danmaku[] = sourceMessages.map((msg: any, index: number) => ({
     // Generate unique ID on frontend: timestamp-uid-page-index
-    id: `${msg.timestamp}-${msg.uid}-${page}-${index}`,
+    id: String(msg.rowId ?? msg.row_id ?? msg.RowId ?? `${msg.timestamp}-${msg.uid}-${page}-${index}`),
+    rowId: toNumber(msg.rowId ?? msg.row_id ?? msg.RowId),
     type: msg.type ?? msg.Type,
     rawCommand: msg.rawCommand ?? msg.RawCommand,
-    user: msg.sender,
-    uid: msg.uid,
-    content: msg.text,
-    contentJpn: msg.textJpn || undefined,
+    user: msg.sender ?? msg.Sender ?? '',
+    uid: String(msg.uid ?? msg.Uid ?? ''),
+    content: msg.text ?? msg.Text ?? '',
+    contentJpn: msg.textJpn ?? msg.text_jpn ?? msg.TextJpn ?? undefined,
     name: msg.name ?? msg.Name,
     count: toNumber(msg.count ?? msg.Count),
-    timestamp: msg.timestamp,
-    timeStr: formatTime(toNumber(msg.time) ?? 0),
-    isSC: msg.isSC,
-    price: msg.price,
+    timestamp: toNumber(msg.timestamp ?? msg.Timestamp) ?? 0,
+    timeStr: formatTime(toNumber(msg.time ?? msg.Time) ?? 0),
+    isSC: msg.isSC ?? msg.IsSC ?? msg.is_sc,
+    price: toNumber(msg.price ?? msg.Price),
     isPriceTotal: Boolean(msg.isPriceTotal ?? msg.IsPriceTotal),
     guardLevel: toNumber(msg.guardLevel ?? msg.GuardLevel),
     medalLevel: toNumber(msg.medalLevel ?? msg.MedalLevel),
@@ -305,6 +368,8 @@ export const getSessionDanmaku = async (sessionId: number, page: number = 1, pag
 
   return {
     danmaku,
+    seekIndex: toNumber(res.data.seekIndex ?? res.data.seek_index ?? res.data.SeekIndex),
+    timeline: (res.data.timeline ?? res.data.Timeline) as [number, number][] | undefined,
     total,
     page: resolvedPage,
     pageSize: resolvedPageSize,
@@ -369,6 +434,7 @@ export const getSessionSummary = async (sessionId: number): Promise<SessionSumma
 
 export interface SongRequest {
   id: number;
+  session_id?: number;
   user_name: string;
   uid: string;
   song_name: string;

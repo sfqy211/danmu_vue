@@ -8,7 +8,8 @@ import {
   getHealthCheckReport, type HealthCheckReport,
   getIngestNodes, createIngestNode, toggleIngestNode, deleteIngestNode, getIngestUploads,
   type IngestNode, type IngestUpload,
-  type BiliAccount, type AccountAssignment
+  type BiliAccount, type AccountAssignment,
+  parseThemeConfig, type VupThemeConfig
 } from '../api/danmaku';
 import { getAdminChangelog, addChangelog, updateChangelog, deleteChangelog, type ChangelogEntry } from '../api/danmaku';
 import LogViewer from '../components/LogViewer.vue';
@@ -36,6 +37,7 @@ interface Room {
   account_uid?: number | null;
   remark?: string;
   playlist_url?: string;
+  theme_config?: string;
 }
 
 interface AdminSession {
@@ -92,7 +94,16 @@ const rooms = ref<Room[]>([]);
 const newRoom = ref({ roomId: '', name: '', uid: '', remark: '', playlist_url: '' });
 const adding = ref(false);
 const editDialogVisible = ref(false);
-const editForm = ref({ id: 0, remark: '', playlist_url: '' });
+const createEmptyThemeForm = () => ({
+  mode: '' as '' | 'dark' | 'light',
+  layout: '' as '' | 'left' | 'right',
+  sign: '',
+  primaryColor: '',
+  secondaryColor: '',
+  bgColor: '',
+  heroImageUrl: ''
+});
+const editForm = ref({ id: 0, name: '', remark: '', playlist_url: '', theme: createEmptyThemeForm() });
 const healthCheckLoading = ref(false);
 const healthCheckReport = ref<HealthCheckReport | null>(null);
 
@@ -266,21 +277,67 @@ const batchRestartRooms = async () => {
 };
 
 const openEditRoom = (row: Room) => {
+  const parsed = parseThemeConfig(row.theme_config);
   editForm.value = {
     id: row.id,
+    name: row.name || '',
     remark: row.remark || '',
-    playlist_url: row.playlist_url || ''
+    playlist_url: row.playlist_url || '',
+    theme: {
+      mode: parsed?.mode || '',
+      layout: parsed?.layout || '',
+      sign: parsed?.sign || '',
+      primaryColor: parsed?.primaryColor || '',
+      secondaryColor: parsed?.secondaryColor || '',
+      bgColor: parsed?.bgColor || '',
+      heroImageUrl: parsed?.heroImageUrl || ''
+    }
   };
   editDialogVisible.value = true;
 };
 
+const resetEditTheme = () => {
+  editForm.value.theme = createEmptyThemeForm();
+};
+
 const saveRoomEdit = async () => {
+  const t = editForm.value.theme;
+  const hexPattern = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+  const colorFields: [string, string][] = [
+    ['主强调色', (t.primaryColor || '').trim()],
+    ['副强调色', (t.secondaryColor || '').trim()],
+    ['背景底色', (t.bgColor || '').trim()]
+  ];
+  for (const [label, value] of colorFields) {
+    if (value && !hexPattern.test(value)) {
+      ElMessage.warning(`${label}格式无效，请输入 #RGB 或 #RRGGBB`);
+      return;
+    }
+  }
+  const heroUrl = (t.heroImageUrl || '').trim();
+  if (heroUrl && !/^(https?:\/\/|\/)/i.test(heroUrl)) {
+    ElMessage.warning('自定义头图 URL 需以 http://、https:// 或 / 开头');
+    return;
+  }
+
+  const themePayload: VupThemeConfig = {};
+  if (t.mode === 'dark' || t.mode === 'light') themePayload.mode = t.mode;
+  if (t.layout === 'left' || t.layout === 'right') themePayload.layout = t.layout;
+  if (t.sign.trim()) themePayload.sign = t.sign.trim();
+  if ((t.primaryColor || '').trim()) themePayload.primaryColor = t.primaryColor.trim();
+  if ((t.secondaryColor || '').trim()) themePayload.secondaryColor = t.secondaryColor.trim();
+  if ((t.bgColor || '').trim()) themePayload.bgColor = t.bgColor.trim();
+  if (heroUrl) themePayload.heroImageUrl = heroUrl;
+
+  const themeConfigStr = Object.keys(themePayload).length > 0 ? JSON.stringify(themePayload) : '';
+
   try {
     await adminApi.put(`/admin/rooms/${editForm.value.id}`, {
       roomId: 0, // Not used
       name: 'Unknown', // Not used
       remark: editForm.value.remark,
-      playlistUrl: editForm.value.playlist_url
+      playlistUrl: editForm.value.playlist_url,
+      themeConfig: themeConfigStr
     }, getAuthConfig());
     ElMessage.success('更新成功');
     editDialogVisible.value = false;
@@ -898,7 +955,8 @@ const normalizeRoomRow = (row: any): Room => ({
   pid: row.pid ?? null,
   account_uid: row.account_uid ?? null,
   remark: row.remark ?? '',
-  playlist_url: row.playlist_url ?? ''
+  playlist_url: row.playlist_url ?? '',
+  theme_config: row.theme_config ?? row.themeConfig ?? ''
 });
 
 const normalizeSessionRow = (row: any): AdminSession => ({
@@ -2133,10 +2191,73 @@ watch(activeSection, async (val) => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" title="修改主播配置" width="400px">
+    <el-dialog v-model="editDialogVisible" :title="editForm.name ? `修改主播配置 · ${editForm.name}` : '修改主播配置'" width="520px">
       <div class="dialog-form">
-        <el-input v-model="editForm.remark" placeholder="备注" />
-        <el-input v-model="editForm.playlist_url" placeholder="歌单链接" />
+        <div class="theme-field-row">
+          <span class="theme-field-label">备注</span>
+          <el-input v-model="editForm.remark" placeholder="备注" clearable />
+        </div>
+        <div class="theme-field-row">
+          <span class="theme-field-label">歌单链接</span>
+          <el-input v-model="editForm.playlist_url" placeholder="歌单链接" clearable />
+        </div>
+
+        <div class="theme-section-header">
+          <span>主页外观配置（留空走自动取色/默认）</span>
+          <el-button link type="primary" size="small" @click="resetEditTheme">恢复自动</el-button>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">默认模式</span>
+          <el-radio-group v-model="editForm.theme.mode" size="small">
+            <el-radio-button value="">自动(随主图)</el-radio-button>
+            <el-radio-button value="dark">深色</el-radio-button>
+            <el-radio-button value="light">浅色</el-radio-button>
+          </el-radio-group>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">按钮版式</span>
+          <el-radio-group v-model="editForm.theme.layout" size="small">
+            <el-radio-button value="">默认左侧</el-radio-button>
+            <el-radio-button value="left">左侧</el-radio-button>
+            <el-radio-button value="right">右侧镜像</el-radio-button>
+          </el-radio-group>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">角标文案</span>
+          <el-input v-model="editForm.theme.sign" placeholder="如 Celestial、Peach Soda（留空显示 Live Archive）" maxlength="40" clearable />
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">主强调色</span>
+          <div class="theme-color-input">
+            <el-color-picker :model-value="editForm.theme.primaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.primaryColor = v || '')" />
+            <el-input v-model="editForm.theme.primaryColor" placeholder="#ff96c4（留空自动取主色）" clearable />
+          </div>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">副强调色</span>
+          <div class="theme-color-input">
+            <el-color-picker :model-value="editForm.theme.secondaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.secondaryColor = v || '')" />
+            <el-input v-model="editForm.theme.secondaryColor" placeholder="#8bdeff（留空自动提取/跟随主色）" clearable />
+          </div>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">背景底色</span>
+          <div class="theme-color-input">
+            <el-color-picker :model-value="editForm.theme.bgColor || null" @update:model-value="(v: string | null) => (editForm.theme.bgColor = v || '')" />
+            <el-input v-model="editForm.theme.bgColor" placeholder="#171328（留空按主色生成底色）" clearable />
+          </div>
+        </div>
+
+        <div class="theme-field-row">
+          <span class="theme-field-label">头图 URL</span>
+          <el-input v-model="editForm.theme.heroImageUrl" placeholder="覆盖默认直播封面（支持 https:// 或 / 路径）" clearable />
+        </div>
       </div>
       <template #footer>
         <el-button @click="editDialogVisible = false">取消</el-button>
@@ -3125,5 +3246,38 @@ watch(activeSection, async (val) => {
   .admin-wrapper[data-theme="dark"] .sidebar-overlay {
     background: rgba(0, 0, 0, 0.6);
   }
+}
+
+.theme-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+}
+
+.theme-field-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.theme-field-label {
+  flex: 0 0 68px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  text-align: right;
+}
+
+.theme-color-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
 }
 </style>

@@ -65,7 +65,7 @@ const handleExport = async () => {
     await nextTick();
     
     const canvas = await html2canvas(containerRef.value, {
-      backgroundColor: getComputedStyle(document.body).getPropertyValue('--bg-primary'),
+      backgroundColor: getComputedStyle(containerRef.value).backgroundColor,
       scale: 2,
       logging: false,
       useCORS: true,
@@ -101,7 +101,7 @@ const handleCopy = async () => {
     await nextTick();
     
     const canvas = await html2canvas(containerRef.value, {
-      backgroundColor: getComputedStyle(document.body).getPropertyValue('--bg-primary'),
+      backgroundColor: getComputedStyle(containerRef.value).backgroundColor,
       scale: 2,
       logging: false,
       useCORS: true,
@@ -171,7 +171,7 @@ const handleCopy = async () => {
 }
 
 .stats-container.exporting :deep(.user-stats-row) {
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border);
 }
 
 .stats-header {
@@ -181,6 +181,8 @@ const handleCopy = async () => {
 
 .title-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   justify-content: space-between;
   align-items: baseline;
   margin-bottom: 8px;
@@ -212,6 +214,7 @@ const handleCopy = async () => {
 
 .stats-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
@@ -226,7 +229,7 @@ const handleCopy = async () => {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex: 1;
+  flex: 1 1 290px;
 }
 
 :deep(.filter-group .label) {
@@ -250,17 +253,20 @@ const handleCopy = async () => {
 }
 
 .export-btn {
-  background-color: #0071e3;
+  background-color: var(--tone);
+  color: var(--ink);
 }
 
 .copy-btn {
-  background-color: #8e8e93;
-  color: white;
+  background-color: var(--base);
+  color: var(--tone);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
+.export-btn:hover,
 .copy-btn:hover {
-  background-color: #7a7a7e;
-  color: white;
+  background-color: var(--hot);
+  color: var(--ink);
 }
 
 .btn-icon {
@@ -269,8 +275,8 @@ const handleCopy = async () => {
 
 @media (max-width: 768px) {
   .stats-container {
-    height: calc(100vh - 54px);
-    padding: 0 12px 10px;
+    height: 100%;
+    padding: 0 0 8px;
   }
 
   .stats-header {
@@ -285,7 +291,7 @@ const handleCopy = async () => {
     margin-bottom: 8px;
     padding-bottom: 5px;
     font-size: 0.85rem;
-    color: #909399;
+    color: var(--text-tertiary);
   }
 
   .stats-toolbar {
@@ -299,6 +305,7 @@ const handleCopy = async () => {
   }
 
   .filter-group {
+    flex-basis: auto;
     flex-wrap: wrap;
     gap: 5px;
   }

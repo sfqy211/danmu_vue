@@ -28,6 +28,7 @@ public static class DbInitializer
                 var sql = await File.ReadAllTextAsync(seedPath);
                 await db.Database.ExecuteSqlRawAsync(sql);
                 logger.LogInformation("Database seeded/updated successfully.");
+                await SeedDefaultThemeConfigsAsync(db, logger);
             }
             else
             {
@@ -48,6 +49,13 @@ public static class DbInitializer
             {
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE sessions ADD COLUMN uid TEXT");
                 logger.LogInformation("Added sessions.uid column.");
+            }
+
+            if (!await ColumnExistsAsync(db, "rooms", "theme_config"))
+            {
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE rooms ADD COLUMN theme_config TEXT");
+                logger.LogInformation("Added rooms.theme_config column.");
+                await SeedDefaultThemeConfigsAsync(db, logger);
             }
 
             if (!await IndexExistsAsync(db, "sessions", "ix_sessions_uid"))
@@ -90,6 +98,37 @@ public static class DbInitializer
         catch (Exception ex)
         {
             logger.LogError(ex, "Error ensuring database schema");
+        }
+    }
+
+    /// <summary>
+    /// 首次引入 rooms.theme_config 时，将原先前端硬编码的桃几OvO与-菫時-主题迁移为后台初始配置。
+    /// 仅填充 theme_config 为空的记录，不覆盖后续管理员的修改。
+    /// </summary>
+    private static async Task SeedDefaultThemeConfigsAsync(DanmuContext db, ILogger logger)
+    {
+        var defaults = new Dictionary<string, string>
+        {
+            ["1104048496"] = "{\"mode\":\"dark\",\"layout\":\"left\",\"sign\":\"Peach Soda\",\"primaryColor\":\"#ff96c4\",\"secondaryColor\":\"#8bdeff\",\"bgColor\":\"#171328\"}",
+            ["796556"] = "{\"mode\":\"light\",\"layout\":\"right\",\"sign\":\"Celestial\",\"primaryColor\":\"#146795\",\"secondaryColor\":\"#b07522\",\"bgColor\":\"#f3f7fd\"}"
+        };
+
+        var uids = defaults.Keys.ToList();
+        var rooms = await db.Rooms.Where(r => r.Uid != null && uids.Contains(r.Uid)).ToListAsync();
+        var updated = 0;
+        foreach (var room in rooms)
+        {
+            if (room.Uid != null && string.IsNullOrWhiteSpace(room.ThemeConfig) && defaults.TryGetValue(room.Uid, out var cfg))
+            {
+                room.ThemeConfig = cfg;
+                updated++;
+            }
+        }
+
+        if (updated > 0)
+        {
+            await db.SaveChangesAsync();
+            logger.LogInformation("Seeded initial theme_config for {Count} room(s).", updated);
         }
     }
 

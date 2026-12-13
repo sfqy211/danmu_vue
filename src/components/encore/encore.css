@@ -1,0 +1,1748 @@
+.encore {
+  container-type: inline-size;
+}
+.stage-theme {
+  --base: #171328;
+  --fg: #fff8fe;
+  --minor: #b5acc9;
+  --tone: #ff96c4;
+  --cool: #8bdeff;
+  --hot: #ffb5db;
+  --soft: #251f38;
+  --rule: #ffffff1f;
+  --hero: #231734;
+  --ink: #2a112d;
+  --accent: #ffd1e8;
+  --foil: #ff83bc;
+  --space: clamp(18px, 3.65cqw, 42px);
+  --mono: 'SFMono-Regular', Consolas, monospace;
+  --edge: 4px;
+  --el-mask-color: color-mix(in srgb, var(--base) 88%, transparent);
+  color-scheme: dark;
+}
+.encore .venue {
+  background: var(--base);
+  color: var(--fg);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  font:
+    14px/1.45 'Inter',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  border-radius: 16px;
+  font-variant-numeric: tabular-nums;
+  --hue: 315deg;
+}
+.stage-theme[data-artist='1'] {
+  --base: #f3f7fd;
+  color-scheme: light;
+  --fg: #142b4c;
+  --minor: #516887;
+  --tone: #146795;
+  --cool: #b07522;
+  --hot: #12578c;
+  --soft: #e3edf7;
+  --rule: #183e6028;
+  --hero: #e5f2fc;
+  --ink: #f7fcff;
+  --accent: #194572;
+  --foil: #51a6e1;
+  --hue: 195deg;
+}
+
+/* 仅作用于前台统计弹窗，避免影响后台或其他 Element Plus 弹窗。 */
+.el-dialog.stage-stats {
+  --bg-primary: var(--base);
+  --bg-secondary: var(--soft);
+  --text-primary: var(--fg);
+  --text-secondary: var(--minor);
+  --text-tertiary: var(--minor);
+  --border: var(--rule);
+  --el-dialog-bg-color: var(--base);
+  --el-bg-color: var(--base);
+  --el-bg-color-overlay: var(--base);
+  --el-text-color-primary: var(--fg);
+  --el-text-color-regular: var(--fg);
+  --el-text-color-secondary: var(--minor);
+  --el-text-color-placeholder: var(--minor);
+  --el-color-primary: var(--tone);
+  --el-color-primary-light-3: var(--cool);
+  --el-color-primary-light-5: var(--hot);
+  --el-color-primary-light-9: var(--soft);
+  --el-border-color: var(--rule);
+  --el-border-color-light: var(--rule);
+  --el-border-color-lighter: var(--rule);
+  --el-fill-color: var(--soft);
+  --el-fill-color-light: var(--soft);
+  --el-fill-color-lighter: var(--soft);
+  --el-fill-color-blank: var(--base);
+  --el-color-white: var(--ink);
+  --el-disabled-bg-color: var(--soft);
+  --el-disabled-text-color: var(--minor);
+  --el-disabled-border-color: var(--rule);
+  background: var(--base);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: var(--edge);
+}
+.stage-stats .el-dialog__header {
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 14px;
+}
+.stage-stats .el-dialog__title {
+  font-weight: 600;
+  color: var(--tone);
+}
+.stage-stats .el-dialog__headerbtn .el-dialog__close {
+  color: var(--minor);
+}
+.stage-stats .el-slider {
+  --el-slider-runway-bg-color: var(--rule);
+  --el-slider-button-wrapper-size: 32px;
+  --el-slider-button-size: 14px;
+}
+.stage-stats .el-slider__button {
+  background-color: var(--base);
+}
+.stage-stats .el-radio-button {
+  --el-radio-button-checked-text-color: var(--ink);
+}
+.stage-stats .el-input-number :is(.el-input-number__increase, .el-input-number__decrease) {
+  background: var(--base);
+}
+.el-dialog.stage-stats.is-fullscreen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  border: none;
+  border-radius: 0;
+}
+.stage-stats.is-fullscreen .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+}
+.encore * {
+  box-sizing: border-box;
+}
+.encore :is(button, input, p, h1, h2, h3, section) {
+  font: inherit;
+  letter-spacing: normal;
+  color: inherit;
+  box-shadow: none;
+  border: 0;
+  background: none;
+  margin: 0;
+  padding: 0;
+}
+.encore button {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    transform 0.18s;
+}
+.encore button:active {
+  transform: scale(0.977);
+}
+.encore
+  .venue
+  :is(
+    .stage-head,
+    .eyebrow,
+    .hero-actions,
+    .songline,
+    .titling,
+    .readout,
+    .readout > div,
+    .scale,
+    .sec-head,
+    footer
+  ) {
+  display: flex;
+  align-items: center;
+}
+.encore :is(.stage-head, .songline, .readout, .scale, .sec-head, footer) {
+  justify-content: space-between;
+}
+.encore .stage-head {
+  padding: 0 var(--space);
+  min-height: 58px;
+  gap: 18px;
+  background: var(--base);
+  position: relative;
+  z-index: 3;
+  border-bottom: 1px solid var(--rule);
+}
+.encore .poster {
+  height: clamp(238px, 28cqw, 295px);
+  overflow: hidden;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 24% 160%, #764387 0, #4e2b64 32%, transparent 64%),
+    radial-gradient(ellipse at 0 0, #46386f, transparent 48%), var(--hero);
+  isolation: isolate;
+}
+.encore .poster:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 56%, var(--base) 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+.encore .art {
+  position: absolute;
+  inset: 0 0 0 28%;
+  mask-image: linear-gradient(90deg, transparent, #0002 7%, #000d 33%, #000 56%);
+  z-index: -4;
+}
+.encore .halo {
+  position: absolute;
+  inset: -2% -12% 2% 38%;
+  border-radius: 50%;
+  border: 1px solid #fff9;
+  transform: rotate(-14deg);
+  box-shadow:
+    0 0 6px #ffb6db88,
+    inset 0 0 10px #ffc5e755;
+  z-index: -2;
+  pointer-events: none;
+}
+.encore .halo:after {
+  content: '';
+  position: absolute;
+  inset: 10px -36px -10px 36px;
+  border-radius: 50%;
+  border: 1px solid #ffffff7d;
+  transform: rotate(6deg);
+}
+.encore .beam {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at var(--px, 39%) var(--py, 37%), #fff6, transparent 20%),
+    linear-gradient(112deg, transparent 16%, #ff8fc838 30%, transparent 45%, transparent 83%, #4d44cd66);
+  mix-blend-mode: screen;
+}
+.encore .byline {
+  position: absolute;
+  top: 47%;
+  left: var(--space);
+  transform: translateY(-50%);
+  width: 48%;
+  pointer-events: none;
+}
+.encore .eyebrow {
+  gap: 9px;
+  letter-spacing: 1.5px;
+  color: var(--accent);
+  font: 700 11px/1.4 var(--mono);
+}
+.encore h1 {
+  font:
+    700 clamp(53px, 7.75cqw, 87px) / 1.18 Georgia,
+    'Songti SC',
+    SimSun,
+    serif;
+  font-style: normal;
+  margin: 8px 0;
+  letter-spacing: 0.05em;
+  position: relative;
+  display: inline-block;
+  text-shadow: 0 4px 24px color-mix(in srgb, var(--base) 70%, transparent);
+  white-space: nowrap;
+}
+.encore h1:after {
+  content: '✦';
+  color: var(--cool);
+  font: normal 0.5em Georgia;
+  position: absolute;
+  top: 12%;
+  right: -1.15em;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--cool) 55%, transparent);
+}
+.encore .bio {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--minor);
+}
+.encore .hero-actions {
+  margin-top: 22px;
+  gap: 10px;
+  pointer-events: auto;
+}
+.encore .hero-actions a {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.encore .replay {
+  background: linear-gradient(115deg, var(--tone), var(--hot));
+  color: var(--ink);
+  box-shadow: 0 4px 24px color-mix(in srgb, var(--tone) 24%, transparent);
+}
+.encore .secondary {
+  background: color-mix(in srgb, var(--soft) 80%, transparent);
+  border: 1px solid var(--rule);
+}
+.encore .hero-actions a:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.1);
+}
+.encore .stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.encore .stars i {
+  position: absolute;
+  border: 0;
+  border-radius: 0;
+  width: var(--r);
+  height: var(--r);
+  clip-path: polygon(0 50%, 41% 41%, 50% 0, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%);
+  background: var(--cool);
+  box-shadow: none;
+}
+.encore .edition {
+  position: absolute;
+  right: var(--space);
+  bottom: 24px;
+  text-align: right;
+  text-shadow: 0 2px 14px #210f3b;
+}
+.encore .edition span {
+  display: block;
+  font: italic 600 clamp(21px, 3cqw, 34px) / 1 Georgia;
+  letter-spacing: -0.04em;
+}
+.encore .edition b {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.18em;
+}
+.encore .venue[data-layout='right'] .art {
+  inset: 0 31% 0 0;
+  background-position: 50% 44%;
+  mask-image: linear-gradient(90deg, #000 40%, #000c 64%, transparent 98%);
+}
+.encore [data-artist='1'] .poster {
+  background:
+    radial-gradient(ellipse at 90% 20%, color-mix(in srgb, var(--base) 92%, #fff), transparent 55%),
+    linear-gradient(120deg, color-mix(in srgb, var(--cool) 24%, var(--base)), color-mix(in srgb, var(--tone) 22%, var(--hero)));
+}
+.encore [data-layout='right'] .byline {
+  inset: auto var(--space) auto auto;
+  top: 47%;
+  text-align: right;
+}
+.encore [data-layout='right'] :is(.hero-actions, .eyebrow) {
+  justify-content: flex-end;
+}
+.encore [data-artist='1'] .secondary {
+  background: color-mix(in srgb, var(--base) 76%, #fff);
+  border: 1px solid var(--rule);
+}
+.encore [data-artist='1'] .replay {
+  background: var(--tone);
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--tone) 20%, transparent);
+}
+.encore [data-artist='1'] .bio {
+  color: var(--minor);
+}
+.encore [data-artist='1'] h1 {
+  text-shadow: none;
+}
+.encore [data-layout='right'] h1:after {
+  right: auto;
+  left: -1.33em;
+}
+.encore [data-artist='1'] h1:after {
+  color: var(--cool);
+  text-shadow: none;
+}
+.encore [data-layout='right'] .edition {
+  left: var(--space);
+  right: auto;
+  text-align: left;
+}
+.encore [data-artist='1'] .edition {
+  text-shadow: 0 0 12px var(--base);
+}
+.encore [data-layout='right'] .halo {
+  inset: 4% 36% 5% 0;
+  transform: rotate(11deg);
+}
+.encore [data-artist='1'] .halo {
+  border-color: color-mix(in srgb, var(--cool) 78%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--base) 85%, #fff);
+}
+.encore [data-artist='1'] .stars i {
+  background: var(--cool);
+  box-shadow: none;
+}
+.encore .songline {
+  gap: 16px;
+  padding: 10px 0 13px;
+}
+.encore .titling {
+  gap: 14px;
+  min-width: 0;
+}
+.encore .date {
+  color: var(--tone);
+  font: italic 700 19px/1.2 Arial;
+  letter-spacing: -0.04em;
+}
+.encore h2 {
+  font-weight: 750;
+  font-size: clamp(17px, 2.2cqw, 23px);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.encore .cue {
+  position: relative;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--tone) 7%, transparent),
+    color-mix(in srgb, var(--foil) 4%, transparent) 52%,
+    color-mix(in srgb, var(--cool) 6%, transparent)
+  );
+  padding: 4px 18px 10px;
+  border-radius: var(--edge);
+  border: 1px solid var(--rule);
+}
+.encore .readout {
+  font-weight: 600;
+  font-size: 12px;
+  min-height: 33px;
+}
+.encore .readout > div {
+  gap: 8px;
+}
+.encore .key {
+  color: var(--cool);
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 9px;
+}
+.encore .pulse {
+  height: 10px;
+  width: 3px;
+  background: var(--tone);
+  margin: 0 5px;
+  box-shadow:
+    -5px 3px 0 var(--tone),
+    5px -2px 0 var(--tone);
+}
+.encore small {
+  font:
+    400 12px/1.5 'Microsoft YaHei',
+    sans-serif;
+  color: var(--minor);
+}
+.encore .where {
+  font: 600 13px/1.3 var(--mono);
+  color: var(--tone);
+}
+.encore .track {
+  height: 72px;
+  position: relative;
+  isolation: isolate;
+  margin: 2px 2px 0;
+  --pos: 40%;
+}
+.encore .track::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 25%);
+  pointer-events: none;
+}
+.encore .pillars {
+  display: flex;
+  align-items: end;
+  gap: clamp(1px, 0.17cqw, 2.5px);
+  position: absolute;
+  inset: 0 0 13px;
+  mask-image: linear-gradient(#000 60%, #000b);
+  pointer-events: none;
+}
+.encore .pillars i {
+  flex: 1;
+  min-width: 0;
+  height: var(--height);
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--tone) 57%, transparent),
+    var(--tone) 59%,
+    var(--hot)
+  );
+  border-radius: 3px 3px 0 0;
+}
+.encore .pillars i.after {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--cool) 29%, transparent),
+    color-mix(in srgb, var(--cool) 67%, transparent),
+    var(--cool)
+  );
+}
+.encore .events {
+  position: absolute;
+  inset: auto 0 12px;
+  height: 1px;
+  background: var(--rule);
+}
+.encore .events b {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, 4px) rotate(45deg);
+  background: var(--cool);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cool) 75%, transparent);
+}
+.encore .line {
+  position: absolute;
+  left: var(--pos);
+  inset-block: -1px 5px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--fg);
+  box-shadow: 0 0 9px 1px var(--tone);
+  pointer-events: none;
+}
+.encore .line:before {
+  content: '';
+  position: absolute;
+  inset: -1px auto auto -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+  background: var(--fg);
+  box-shadow: 0 0 12px 2px var(--tone);
+}
+.encore .track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  touch-action: pan-y;
+  cursor: ew-resize;
+}
+.encore .track:focus-within .line {
+  box-shadow: 0 0 0 3px var(--tone);
+}
+.encore .scale {
+  color: var(--minor);
+  font: 11px/1.45 var(--mono);
+  margin-top: 4px;
+}
+.encore .panel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 4.6cqw;
+  padding-top: 7px;
+  align-items: start;
+}
+.encore .panel-grid section {
+  min-width: 0;
+  position: relative;
+}
+.encore .sec-head {
+  gap: 8px;
+  height: 53px;
+  border-bottom: 1px solid var(--rule);
+}
+.encore h3 {
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.encore h3:before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  background: var(--cool);
+  clip-path: polygon(0 50%, 36% 36%, 50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%);
+}
+.encore .more {
+  font-size: 12px;
+  color: var(--tone);
+  gap: 4px;
+}
+.encore .row {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 13px;
+  min-height: 49px;
+  border-bottom: 1px solid var(--rule);
+  align-items: center;
+  font-size: 13px;
+  position: relative;
+}
+.encore .row:is(:hover, [aria-current]) {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 13%, transparent), transparent);
+  color: var(--hot);
+}
+.encore .row time,
+.encore .time {
+  font: 500 12px var(--mono);
+  color: var(--minor);
+}
+.encore .row[aria-current] time {
+  color: var(--tone);
+}
+.encore .row .num {
+  font: italic 600 15px Arial;
+  color: var(--tone);
+  padding-left: 6px;
+}
+.encore .row .piece {
+  font-weight: 600;
+}
+.encore .row .piece small {
+  margin-left: 8px;
+  font-weight: 400;
+}
+.encore .empty {
+  color: var(--minor);
+  padding: 30px 0;
+}
+.encore .statline {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: 20px;
+  padding: 18px 0;
+}
+.encore .statline b {
+  font: italic bold clamp(22px, 3cqw, 32px) / 1.25 Arial;
+  display: block;
+  letter-spacing: -0.04em;
+}
+.encore .statline > div:first-child b {
+  color: var(--tone);
+}
+.encore footer {
+  font: 11px/1.6 var(--mono);
+  color: var(--minor);
+  margin-top: 18px;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--rule);
+}
+@container (max-width:740px) {
+  .encore .stage-head {
+    gap: 8px;
+  }
+  .encore .row {
+    gap: 8px;
+  }
+  .encore .row .piece small {
+    display: block;
+    margin-left: 0;
+  }
+  .encore .bio {
+    font-size: 12px;
+  }
+  .encore .eyebrow {
+    letter-spacing: 0.3px;
+    gap: 6px;
+  }
+  .encore .hero-actions a {
+    padding: 0 12px;
+  }
+  .encore .venue .edition span {
+    font-size: 22px;
+  }
+}
+@container (max-width:620px) {
+  .encore .poster {
+    height: 246px;
+  }
+  .encore .art {
+    inset: 0 0 0 8%;
+    background-position: 6% 47%;
+    mask-image: linear-gradient(90deg, transparent 1%, #0004 23%, #000 66%);
+  }
+  .encore [data-layout='right'] .art {
+    inset: 0 4% 0 0;
+    background-position: 88% 44%;
+    mask-image: linear-gradient(90deg, #000 29%, #0006 67%, transparent);
+  }
+  .encore .venue .byline {
+    top: auto;
+    bottom: 17px;
+    transform: none;
+    width: 84%;
+  }
+  .encore .poster:after {
+    background:
+      linear-gradient(transparent 46%, color-mix(in srgb, var(--base) 90%, transparent) 72%, var(--base)),
+      linear-gradient(90deg, color-mix(in srgb, var(--base) 68%, transparent), transparent 66%);
+  }
+  .encore [data-artist='1'] .poster:after {
+    background: linear-gradient(transparent 37%, color-mix(in srgb, var(--base) 65%, transparent) 60%, var(--base));
+  }
+  .encore .byline h1 {
+    font-size: 41px;
+    margin: 3px 0 5px;
+  }
+  .encore .eyebrow {
+    font-size: 11px;
+  }
+  .encore .edition {
+    display: none;
+  }
+  .encore .hero-actions {
+    margin-top: 12px;
+  }
+  .encore .cue {
+    padding: 3px 11px 7px;
+  }
+  .encore .readout small,
+  .encore .key {
+    display: none;
+  }
+  .encore .readout,
+  .encore .where {
+    font-size: 11px;
+  }
+  .encore .track {
+    height: 62px;
+  }
+  .encore .pillars {
+    gap: 0.6px;
+  }
+  .encore .row .piece small {
+    display: inline;
+    margin-left: 9px;
+  }
+  .encore .sec-head {
+    height: 47px;
+  }
+}
+@container (max-width:355px) {
+  .encore .venue {
+    --space: 12px;
+  }
+  .encore .row .piece small {
+    display: block;
+    margin: 0;
+  }
+  .encore .byline h1 {
+    font-size: 35px;
+  }
+  .encore .readout > div {
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .encore * {
+    transition: none !important;
+  }
+}
+
+.encore .venue {
+  --space: clamp(14px, 2.9cqw, 32px);
+  --live: #ff6386;
+  --pad: clamp(14px, 2.4cqw, 26px);
+}
+.encore .stage-head {
+  min-height: 51px;
+  gap: 6px;
+}
+
+.encore .poster {
+  height: clamp(210px, 23cqw, 244px);
+  overflow: clip;
+}
+.encore .venue[data-artist='0'] .poster:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: conic-gradient(
+    from -50deg at 17% 130%,
+    transparent,
+    #ffcaff25 20deg,
+    transparent 23deg 59deg,
+    #ffd8fa1c 70deg,
+    transparent 74deg
+  );
+}
+.encore .hero-actions {
+  margin-top: 13px;
+  width: fit-content;
+}
+.encore [data-layout='right'] .hero-actions {
+  margin-left: auto;
+}
+.encore .hero-actions a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  height: 35px;
+  padding: 0 15px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.encore .hero-actions .replay {
+  color: var(--ink);
+}
+.encore .byline {
+  top: 49%;
+}
+.encore h1 {
+  font-size: clamp(40px, 6.1cqw, 68px);
+  margin: 5px 0;
+}
+.encore .status {
+  font: 700 12px/1.3 sans-serif;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #ffffffb0;
+  color: #305782;
+}
+.encore .status.live {
+  color: #fff4f7;
+  background: #bd2856;
+  box-shadow: 0 0 22px #ff70ad48;
+}
+.encore .status:before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.encore .elapsed {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.encore [data-artist='0'] .elapsed {
+  color: #fff3fa;
+}
+.encore .desk {
+  display: grid;
+  grid-template-columns: clamp(155px, 22.5cqw, 232px) minmax(0, 1fr);
+  gap: var(--pad);
+  padding: 0 var(--space);
+}
+.encore aside {
+  border-right: 1px solid var(--rule);
+  padding-right: calc(var(--pad) * 0.74);
+}
+.encore main {
+  display: block;
+  min-width: 0;
+}
+.encore .pick {
+  display: none;
+}
+.encore .sec-head {
+  height: 47px;
+}
+.encore .sessions button {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+  padding: 13px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.encore .sessions button small {
+  font: 12px var(--mono);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.encore .sessions button small b {
+  color: var(--live);
+  font: 600 11px sans-serif;
+}
+.encore .venue[data-artist='1'] .sessions button small b {
+  color: var(--tone);
+}
+.encore .sessions button[aria-current] {
+  box-shadow: inset 3px 0 var(--tone);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 17%, transparent), transparent);
+  color: var(--hot);
+  padding-left: 12px;
+}
+.encore .sessions button:hover {
+  background-color: var(--soft);
+}
+.encore .songline {
+  min-height: 48px;
+  gap: 8px;
+  padding: 7px 0;
+}
+.encore .titling {
+  gap: 10px;
+}
+.encore .date {
+  font: italic 700 16px Arial;
+}
+.encore h2 {
+  font-size: clamp(16px, 2cqw, 19px);
+}
+.encore .length {
+  flex: none;
+  font: 12px var(--mono);
+}
+.encore .cue {
+  padding: 0 14px 8px;
+}
+.encore .track {
+  height: 62px;
+}
+.encore .readout {
+  min-height: 31px;
+}
+.encore .panel-grid {
+  gap: var(--pad);
+  padding-top: 8px;
+  grid-template-columns: 1.15fr 1fr;
+}
+.encore .panel-grid section {
+  border-top: 1px solid var(--rule);
+}
+.encore .row {
+  min-height: 38px;
+  gap: 8px;
+}
+.encore .row .piece small {
+  display: block;
+  margin-left: 0;
+}
+.encore .row .piece {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.encore .row .num {
+  font-size: 13px;
+}
+.encore .row time {
+  font-size: 11px;
+}
+.encore .statline {
+  padding: 12px 0;
+  gap: 13px 7px;
+}
+.encore .statline b {
+  font-size: 24px;
+}
+.encore .rank {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  padding: 6px 0;
+  color: var(--minor);
+}
+.encore .rank button {
+  min-height: 22px;
+  color: var(--tone);
+}
+.encore .bar,
+.encore .search,
+#encore-filters,
+.encore .match,
+.encore .paging {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.encore .bar {
+  padding: 17px 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.encore .total {
+  font-family: var(--mono);
+}
+.encore .search {
+  margin-left: 8px;
+  gap: 0;
+  min-width: 0;
+}
+.encore .messages :is(button, input, select),
+.encore .pick {
+  min-width: 0;
+  font:
+    13px/1.4 'Microsoft YaHei',
+    sans-serif;
+  color: var(--fg);
+}
+.encore .messages :is(select, input),
+.encore .pick {
+  appearance: auto;
+  min-height: 33px;
+  background: var(--soft);
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+}
+.encore .messages .search input {
+  border-radius: 7px 0 0 7px;
+  width: clamp(125px, 20cqw, 205px);
+}
+.encore .messages input::placeholder {
+  color: var(--minor);
+}
+.encore .messages button {
+  min-height: 33px;
+  color: var(--tone);
+  font-size: 12px;
+}
+.encore .messages button:not(:disabled):hover {
+  text-decoration: underline;
+}
+.encore .messages [type='submit'] {
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: var(--tone);
+  color: var(--ink);
+  font-weight: 700;
+  flex: none;
+}
+.encore .search [type='submit'] {
+  border-radius: 0 7px 7px 0;
+}
+.encore .bar .advanced {
+  color: var(--minor);
+  gap: 4px;
+  flex: none;
+}
+.encore .advanced:after {
+  content: '⌄';
+  font-weight: 700;
+  transform: translateY(-2px);
+}
+.encore .advanced[aria-expanded='true']:after {
+  transform: rotate(180deg);
+}
+#encore-filters {
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+#encore-filters input {
+  flex: 1 1 130px;
+}
+.encore .match {
+  color: var(--minor);
+  font-size: 12px;
+  justify-content: space-between;
+  background: var(--soft);
+  padding: 3px 10px;
+  border-radius: 6px;
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+.encore .match button {
+  flex: none;
+}
+.encore .line-item {
+  display: grid;
+  grid-template-columns: 62px minmax(88px, 19%) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  font-size: 13px;
+}
+.encore .line-item time {
+  color: var(--minor);
+  font: 12px var(--mono);
+  padding-left: 3px;
+}
+.encore .line-item .user {
+  font-size: 12px;
+  text-align: left;
+  justify-content: start;
+  color: var(--cool);
+  overflow-wrap: anywhere;
+}
+.encore .user i {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  font: 11px/21px sans-serif;
+  color: var(--fg);
+  background: var(--soft);
+  text-align: center;
+}
+.encore .line-item.paid {
+  box-shadow: inset 2px 0 var(--tone);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 10%, transparent), transparent);
+}
+.encore .line-item span {
+  overflow-wrap: anywhere;
+}
+.encore .line-item em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--tone);
+  margin-right: 6px;
+}
+.encore .line-item.starred {
+  background: color-mix(in srgb, var(--cool) 14%, transparent);
+}
+.encore [data-artist='1'] .user,
+.encore [data-artist='1'] .key {
+  color: var(--cool);
+}
+.encore .paging {
+  justify-content: space-between;
+  border-top: 1px solid var(--rule);
+}
+.encore .paging button:disabled {
+  color: var(--minor);
+  opacity: 0.55;
+}
+.encore .paging small {
+  font-size: 11px;
+}
+.encore footer {
+  margin: 10px var(--space) 0;
+}
+@container (max-width:810px) {
+  .encore .total {
+    display: none;
+  }
+  .encore .bar,
+  .encore .line-item {
+    gap: 7px;
+  }
+
+  .encore .sessions button {
+    padding-inline: 5px;
+  }
+  .encore h3 {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .encore .time {
+    font-size: 11px;
+  }
+  .encore .row time {
+    font-size: 11px;
+  }
+  .encore .row {
+    gap: 5px;
+  }
+  .encore .row .num {
+    display: none;
+  }
+  .encore .row {
+    grid-template-columns: 1fr auto;
+  }
+  .encore .line-item {
+    grid-template-columns: 60px minmax(65px, 18%) minmax(0, 1fr) auto;
+  }
+}
+@container (max-width:700px) {
+  .encore .desk {
+    display: block;
+  }
+  .encore .pick {
+    display: block;
+    width: 100%;
+    margin: 6px 0 3px;
+    min-height: 39px;
+  }
+  .encore aside {
+    display: none;
+  }
+  .encore .venue .byline {
+    top: auto;
+    bottom: 17px;
+  }
+  .encore .venue .poster {
+    height: 226px;
+  }
+  .encore .venue .byline {
+    transform: none;
+    width: 90%;
+  }
+  .encore .eyebrow {
+    gap: 6px;
+  }
+  .encore .elapsed {
+    font-size: 11px;
+  }
+  .encore .hero-actions a {
+    padding: 0 12px;
+  }
+}
+@container (max-width:520px) {
+  .encore .bar {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .encore .bar .advanced {
+    margin-left: auto;
+  }
+  .encore .search {
+    order: 3;
+    width: 100%;
+  }
+  .encore .bar .search input {
+    width: auto;
+    flex: 1;
+  }
+  .encore .panel-grid {
+    grid-template-columns: 1fr;
+  }
+  .encore .line-item {
+    gap: 4px;
+    grid-template-columns: 55px 61px minmax(0, 1fr) auto;
+    min-height: 37px;
+  }
+  .encore .line-item time {
+    font-size: 11px;
+  }
+  .encore .line-item .user {
+    font-size: 11px;
+  }
+  .encore .total {
+    display: inline;
+  }
+  .encore .songline {
+    gap: 4px;
+  }
+  .encore .date {
+    display: none;
+  }
+  .encore .row .piece small {
+    display: inline;
+    margin-left: 8px;
+  }
+  .encore .row .num {
+    display: inline;
+  }
+  .encore .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .encore .readout .where {
+    font-size: 11px;
+  }
+  .encore .status {
+    font-size: 11px;
+  }
+  .encore .paging small {
+    max-width: 56%;
+    text-align: center;
+  }
+}
+@container (max-width:355px) {
+  .encore .venue .byline h1 {
+    font-size: 36px;
+  }
+  .encore .line-item {
+    grid-template-columns: 54px 1fr auto;
+    padding: 4px 0;
+  }
+  .encore .line-item span {
+    grid-column: 2/-1;
+  }
+  .encore .line-item button:last-child:not(.user) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .encore .line-item .user {
+    min-height: 20px;
+  }
+}
+@media (pointer: coarse) {
+  .encore .messages input,
+  .encore .messages select,
+  .encore .pick {
+    font-size: 16px;
+  }
+  .encore .venue :is(button, .hero-actions a, select, input) {
+    min-height: 44px;
+  }
+}
+
+/* The app shell owns scrolling. Keep the artist switcher accessible while reading. */
+.encore {
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  background: #151322;
+}
+.encore:has([data-artist='1']) {
+  background: #f3f7fd;
+}
+.encore .venue {
+  overflow: clip;
+  min-height: 100%;
+  border-radius: 0;
+  max-width: 1640px;
+  margin: auto;
+  --dm-accent: var(--tone);
+}
+.encore .stage-head {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  gap: 14px;
+}
+.encore .artists-link {
+  white-space: nowrap;
+  flex: none;
+}
+.encore a {
+  color: inherit;
+  text-decoration: none;
+}
+.encore .art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 46%;
+  display: block;
+}
+.encore .poster {
+  height: clamp(226px, 20vw, 315px);
+}
+.encore .venue[data-artist='0'] .poster {
+  background:
+    radial-gradient(ellipse at 24% 160%, color-mix(in srgb, var(--tone) 42%, transparent), transparent 68%),
+    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--cool) 24%, transparent), transparent 52%), var(--hero);
+}
+.encore .byline h1 {
+  max-width: 96%;
+  pointer-events: auto;
+}
+.encore .byline h1 a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 0.09em;
+}
+.encore .byline h1.long {
+  font-size: clamp(28px, 4cqw, 47px);
+  letter-spacing: 0;
+}
+.encore .byline h1.long:after {
+  display: none;
+}
+.encore .hero-actions a,
+.encore .byline a {
+  cursor: pointer;
+}
+.encore .hero-actions a:hover,
+.encore .byline h1 a:hover {
+  filter: brightness(1.1);
+}
+.encore .status:not(.live) {
+  background: var(--soft);
+  color: var(--minor);
+}
+.encore .empty,
+.encore .notice {
+  color: var(--minor);
+  text-align: center;
+  padding: 26px 8px;
+  font-size: 14px;
+}
+.encore .empty button,
+.encore .notice button {
+  margin: auto;
+}
+.encore .desk {
+  align-items: start;
+}
+.encore .sessions-rail {
+  position: sticky;
+  top: 52px;
+  max-height: calc(100dvh - 56px);
+  display: flex;
+  flex-direction: column;
+}
+.encore .sessions-rail .sec-head {
+  flex-shrink: 0;
+}
+.encore .sessions {
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  max-height: 62vh;
+}
+.encore .sessions button {
+  overflow-wrap: anywhere;
+}
+.encore .session-tools {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.encore .sessions-rail :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 80px;
+  background: var(--soft);
+  color: var(--fg);
+  padding: 7px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.encore .sessions-rail input::placeholder {
+  color: var(--minor);
+}
+.encore .overview {
+  padding-top: 16px;
+}
+.encore .overview p {
+  margin: 4px 0 10px;
+}
+.encore .weeks {
+  display: flex;
+  height: 35px;
+  gap: 5px;
+  align-items: flex-end;
+  margin: 7px 0;
+}
+.encore .weeks i {
+  flex: 1;
+  background: var(--tone);
+  opacity: 0.7;
+  border-radius: 3px;
+}
+.encore .mobile-picker {
+  display: none;
+}
+.encore .readout .chart-link {
+  font-size: 13px;
+  min-height: 30px;
+}
+.encore .readout .chart-link:hover {
+  color: var(--tone);
+}
+.encore .where {
+  white-space: nowrap;
+}
+.encore .titling h2 {
+  overflow-wrap: anywhere;
+}
+.encore .messages {
+  scroll-margin-top: 70px;
+}
+.encore .titling .expand-btn {
+  flex: none;
+  min-height: 32px;
+  font-size: 13px;
+  background: var(--soft);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  color: var(--tone);
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+.encore .titling .expand-btn:hover,
+.encore .titling .expand-btn[aria-pressed='true'] {
+  border-color: var(--tone);
+}
+.encore .messages .bar h3 {
+  flex: none;
+}
+.encore .messages .search input {
+  max-width: 100%;
+  min-width: 0;
+}
+#encore-filters label {
+  font-size: 12px;
+}
+#encore-filters label input {
+  width: 84px;
+}
+.encore .stream {
+  height: clamp(238px, 31vh, 420px);
+  overflow: auto;
+  position: relative;
+  scrollbar-color: var(--rule) transparent;
+  scrollbar-width: thin;
+  overflow-anchor: none;
+}
+.encore .virtual-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.encore .lines .line-item,
+.encore .stream .line-item {
+  min-height: 35px;
+  font-size: var(--text-size);
+  padding-block: 2px;
+}
+.encore .line-item.no-time {
+  grid-template-columns: minmax(90px, 20%) minmax(0, 1fr) auto;
+}
+.encore .line-item .user {
+  display: flex;
+  gap: 6px;
+}
+.encore .line-item .user i {
+  display: inline-block;
+}
+.encore .line-item .face {
+  object-fit: cover;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+}
+.encore .line-item .body-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.encore .line-item .badge-icon,
+.encore .line-item .fans-medal {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.encore .line-item .badge-icon {
+  height: 18px;
+  max-width: 65px;
+  object-fit: contain;
+}
+.encore .line-item .emoticon-img {
+  height: 1.4em;
+  width: auto;
+  max-height: 30px;
+  vertical-align: middle;
+}
+.encore .line-item .translation {
+  display: block;
+}
+.encore .line-item .sc {
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: white;
+}
+.encore .line-item .actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.encore .line-item .user-more {
+  color: var(--minor);
+  min-width: 25px;
+}
+.encore .line-item:hover {
+  background-color: var(--soft);
+}
+.encore .statline button {
+  display: block;
+  text-align: left;
+}
+.encore button:disabled {
+  cursor: default;
+}
+.encore .statline button:not(:disabled):hover small,
+.encore .rank button:hover {
+  color: var(--tone);
+  text-decoration: underline;
+}
+.encore .track input {
+  cursor: ew-resize;
+}
+.encore .messages input:focus-visible,
+.encore button:focus-visible,
+.encore .sessions-rail input:focus-visible {
+  outline: 2px solid var(--tone);
+  outline-offset: -2px;
+}
+.encore .session-tools select {
+  cursor: pointer;
+}
+.encore .tools {
+  font-size: 17px;
+}
+.encore .full-mode .full-controls {
+  color: var(--fg);
+}
+.encore .full-mode .dm-info > .fans-medal {
+  flex-shrink: 0;
+}
+@container (max-width:960px) {
+  .encore .bar {
+    flex-wrap: wrap;
+  }
+  .encore .bar .search input {
+    width: 135px;
+  }
+}
+@container (max-width:700px) {
+  .encore .stage-head {
+    gap: 6px;
+  }
+  .encore .artists-link {
+    margin: 0;
+    font-size: 12px;
+  }
+  .encore .sessions-rail {
+    display: none;
+  }
+  .encore .mobile-picker {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .encore .mobile-picker .pick {
+    flex: 1;
+    min-width: 0;
+  }
+  .encore .mobile-picker button {
+    flex: 0 0 32px;
+  }
+  .encore .art img {
+    object-position: 14% 45%;
+  }
+  .encore [data-layout='right'] .art img {
+    object-position: 79% 40%;
+  }
+  .encore .byline h1 {
+    max-width: 75%;
+  }
+}
+@container (max-width:540px) {
+  .encore .bar .search {
+    width: 100%;
+    order: 3;
+    margin-left: 0;
+  }
+  .encore .messages .bar .search input {
+    flex: 1;
+  }
+  .encore .messages .bar .advanced {
+    margin-left: auto;
+  }
+  .encore .total {
+    display: none;
+  }
+  .encore .venue .stream .line-item,
+  .encore .venue .stream .line-item.no-time {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding: 5px;
+  }
+  .encore .stream .line-item .actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .encore .stream .line-item .user {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .encore .stream .line-item .body-text {
+    grid-column: 1/-1;
+  }
+  .encore .stream .line-item .sender {
+    grid-column: auto;
+  }
+  .encore .stream .line-item button {
+    min-height: 26px;
+  }
+  .encore .artists-link span {
+    display: none;
+  }
+}
+.encore .mini-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hot);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.encore .mini-profile img {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.encore .mini-profile:hover {
+  text-decoration: underline;
+}
+.encore .stage-head {
+  background: var(--base);
+}
+.encore .poster .art img {
+  transition: opacity 0.2s;
+}
+.encore .session-tools select {
+  min-width: 88px;
+}
+.encore .hero-actions a:focus-visible {
+  outline: 2px solid var(--tone);
+}
+.encore .stream .line-item .user {
+  min-width: 0;
+}
+.encore .stream .line-item .sender {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.encore .stream .line-item .body-text .fans-medal {
+  white-space: nowrap;
+}
+.encore .stream .line-item .body-text .fans-medal span {
+  grid-column: auto;
+}
+@container (max-width:1150px) {
+  .encore .mini-profile {
+    display: none;
+  }
+}
+@container (max-width:700px) {
+  .encore .stage-head {
+    gap: 8px;
+  }
+  .encore .mini-profile {
+    display: none;
+  }
+}
+@container (max-width:400px) {
+  .encore .bar h3 {
+    font-size: 14px;
+  }
+  .encore .titling .expand-btn {
+    font-size: 12px;
+  }
+}

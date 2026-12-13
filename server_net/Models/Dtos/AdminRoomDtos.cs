@@ -48,4 +48,7 @@ public class AdminRoomListItemDto
 
     [JsonPropertyName("playlist_url")]
     public string? PlaylistUrl { get; set; }
+
+    [JsonPropertyName("theme_config")]
+    public string? ThemeConfig { get; set; }
 }

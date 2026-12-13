@@ -1,9 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import MainLayout from '../layouts/MainLayout.vue'
-import DanmakuList from '../components/DanmakuList.vue'
 import HomeView from '../views/HomeView.vue'
 import VupList from '../components/VupList.vue'
-import SongRequests from '../components/SongRequests.vue'
 import AdminView from '../views/AdminView.vue'
 
 const router = createRouter({
@@ -34,12 +32,12 @@ const router = createRouter({
             {
               path: '',
               name: 'streamer-danmaku',
-              component: DanmakuList
+              component: HomeView
             },
             {
               path: 'songs',
               name: 'streamer-songs',
-              component: SongRequests
+              component: HomeView
             }
           ]
         }

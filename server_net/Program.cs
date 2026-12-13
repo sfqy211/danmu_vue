@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using Danmu.Server.Data;
 using Danmu.Server.Services;
 using Danmu.Server.Services.Danmakus;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Serilog;
@@ -60,6 +62,20 @@ Log.Logger = new LoggerConfiguration()
 builder.Host.UseSerilog();
 
 // Add services to the container.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -161,6 +177,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowAll");
+app.UseResponseCompression();
 app.UseAuthorization();
 
 // danmakus-client 的 Core Runtime 走 WebSocket，必须先注册中间件

@@ -1,4 +1,5 @@
-const IMG_BASE_URL = import.meta.env.VITE_COS_BASE_URL || '';
+const cdn = (import.meta.env.VITE_COS_BASE_URL || '').replace(/\/+$/, '');
+const IMG_BASE_URL = import.meta.env.DEV && /^https?:\/\//i.test(cdn) ? '' : cdn;
 
 export const getVupAssetKey = (uid?: string | null, roomId?: string | number | null) => {
   const resolvedUid = typeof uid === 'string' ? uid.trim() : '';
@@ -35,3 +36,17 @@ export const buildCoverUrl = (uid?: string | null, roomId?: string | number | nu
   const key = getVupAssetKey(uid, roomId);
   return key ? `${IMG_BASE_URL}/vup-cover/${key}.png` : '/vite.svg';
 };
+
+export function stageImages(vup: {
+  uid: string;
+  coverUrl: string;
+  avatarUrl: string;
+  themeConfig?: { heroImageUrl?: string };
+}) {
+  return [
+    vup.themeConfig?.heroImageUrl,
+    vup.coverUrl,
+    `${IMG_BASE_URL}/vup-bg/${vup.uid}.png`,
+    vup.avatarUrl,
+  ].filter(Boolean) as string[];
+}
