@@ -14,13 +14,77 @@ interface ExtractedPalette {
   isLight: boolean
 }
 
-// 图片暂不可读时回退弹幕站品牌粉，不再保留任何写死的主播预设（已迁至 Admin 后台配置）。
+interface CacheRecord {
+  palette: ExtractedPalette
+  expires: number
+}
+
+// 图片暂不可读或尚未加载完成时回退纯中性黑白灰，避免强色相（如粉色）闪屏冲击。
 const fallbackPalette: ExtractedPalette = {
-  primary: { h: 343, s: 72, l: 78 },
+  primary: { h: 0, s: 0, l: 50 },
   isLight: false,
 }
-const cache = new Map<string, { palette: ExtractedPalette; expires: number }>()
+const CACHE_STORAGE_KEY = 'encore_palette_cache_v2'
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const MAX_CACHE_ENTRIES = 120
 const sampleSize = 64
+
+const cache = new Map<string, CacheRecord>()
+const inFlight = new Map<string, Promise<ExtractedPalette | undefined>>()
+const prefetchedUrls = new Set<string>()
+const lastCachedUrl = ref('')
+
+function loadPersistentCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Record<string, CacheRecord>
+    const now = Date.now()
+    for (const [url, entry] of Object.entries(parsed)) {
+      if (entry?.palette?.primary && typeof entry.expires === 'number' && entry.expires > now) {
+        cache.set(url, entry)
+      }
+    }
+  } catch {
+    // 忽略损坏缓存或隐私模式存储受限
+  }
+}
+
+function savePersistentCache() {
+  try {
+    while (cache.size > MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value
+      if (oldestKey === undefined) break
+      cache.delete(oldestKey)
+    }
+    const obj: Record<string, CacheRecord> = {}
+    for (const [k, v] of cache.entries()) {
+      obj[k] = v
+    }
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(obj))
+  } catch {
+    // 忽略配额不足等存储错误
+  }
+}
+
+function getCachedPalette(url: string): ExtractedPalette | undefined {
+  const hit = cache.get(url)
+  if (!hit) return undefined
+  if (hit.expires <= Date.now()) {
+    cache.delete(url)
+    return undefined
+  }
+  return hit.palette
+}
+
+function setCachedPalette(url: string, palette: ExtractedPalette) {
+  cache.delete(url)
+  cache.set(url, { palette, expires: Date.now() + CACHE_TTL_MS })
+  savePersistentCache()
+  lastCachedUrl.value = url
+}
+
+loadPersistentCache()
 
 function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
@@ -193,9 +257,22 @@ function extractDominantPalette(image: HTMLImageElement): ExtractedPalette | und
   return { primary, secondary, isLight }
 }
 
-async function sampleImage(url: string): Promise<ExtractedPalette | undefined> {
-  const hit = cache.get(url)
-  if (hit && hit.expires > Date.now()) return hit.palette
+function toSampleUrl(url: string): string {
+  // B 站图床支持实时缩略图，采样仅需 64x64，拉 160w WebP 可把 2MB+ 原图压到 ~1KB
+  if (/^https?:\/\/[^/]*hdslb\.com\//i.test(url) && !url.includes('@') && !/\.gif(?:[?#]|$)/i.test(url)) {
+    const hashIdx = url.indexOf('#')
+    const queryIdx = url.indexOf('?')
+    const cutIdx =
+      queryIdx >= 0 && hashIdx >= 0 ? Math.min(queryIdx, hashIdx) : Math.max(queryIdx, hashIdx)
+    if (cutIdx >= 0) {
+      return `${url.slice(0, cutIdx)}@160w.webp${url.slice(cutIdx)}`
+    }
+    return `${url}@160w.webp`
+  }
+  return url
+}
+
+async function decodeAndSample(url: string): Promise<ExtractedPalette | undefined> {
   const image = new Image()
   try {
     // 同源时与头图 <img> 共用请求，只有跨域像素读取才需要 CORS；no-referrer 避免 B 站图床 403。
@@ -203,13 +280,90 @@ async function sampleImage(url: string): Promise<ExtractedPalette | undefined> {
     if (new URL(url, document.baseURI).origin !== location.origin) image.crossOrigin = 'anonymous'
     image.src = url
     await image.decode()
-    const palette = extractDominantPalette(image)
-    if (palette) cache.set(url, { palette, expires: Date.now() + 5 * 60_000 })
-    return palette
+    return extractDominantPalette(image)
   } catch {
-    // 图片缺失、跨域受限或像素不可读时继续尝试下一种素材。
     return undefined
   }
+}
+
+async function sampleImage(url: string): Promise<ExtractedPalette | undefined> {
+  const hit = getCachedPalette(url)
+  if (hit) return hit
+  const pending = inFlight.get(url)
+  if (pending) return pending
+
+  const task = (async () => {
+    const fastUrl = toSampleUrl(url)
+    let palette = await decodeAndSample(fastUrl)
+    if (!palette && fastUrl !== url) {
+      palette = await decodeAndSample(url)
+    }
+    if (palette) setCachedPalette(url, palette)
+    return palette
+  })().finally(() => {
+    inFlight.delete(url)
+  })
+
+  inFlight.set(url, task)
+  return task
+}
+
+/** 复用 VupHero 已解码完成的 <img> 直接提取色板，避免重复下载。 */
+export function sampleLoadedStageImage(url: string, img: HTMLImageElement) {
+  if (!url || getCachedPalette(url)) return
+  try {
+    const palette = extractDominantPalette(img)
+    if (palette) setCachedPalette(url, palette)
+  } catch {
+    // 跨域未带 CORS 的 <img> 读取像素会抛 SecurityError，忽略并交给 sampleImage 处理
+  }
+}
+
+/** 鼠标悬停或聚焦主播入口时提前预热头图与主题色，点击后可瞬出。 */
+export function prefetchStageTheme(vup: VupInfo) {
+  const urls = stageImages(vup)
+  const primaryUrl = urls[0]
+  if (!primaryUrl) return
+
+  // 预热展示用头图进入浏览器 HTTP 缓存
+  if (!prefetchedUrls.has(primaryUrl)) {
+    prefetchedUrls.add(primaryUrl)
+    const preload = new Image()
+    preload.referrerPolicy = 'no-referrer'
+    preload.decoding = 'async'
+    preload.src = primaryUrl
+  }
+
+  // 后台已指定完整四项配色则无需采样
+  if (
+    vup.themeConfig?.mode &&
+    vup.themeConfig?.primaryColor &&
+    vup.themeConfig?.secondaryColor &&
+    vup.themeConfig?.bgColor
+  ) {
+    return
+  }
+
+  if (!getCachedPalette(primaryUrl)) {
+    void sampleImage(primaryUrl)
+  }
+}
+
+function hasFullAdminPalette(vup: VupInfo): boolean {
+  return Boolean(
+    vup.themeConfig?.mode &&
+      vup.themeConfig?.primaryColor &&
+      vup.themeConfig?.secondaryColor &&
+      vup.themeConfig?.bgColor,
+  )
+}
+
+function findCachedPaletteForVup(vup: VupInfo): ExtractedPalette | undefined {
+  for (const url of stageImages(vup)) {
+    const hit = getCachedPalette(url)
+    if (hit) return hit
+  }
+  return undefined
 }
 
 export function useStageTheme(vup: Ref<VupInfo | null>) {
@@ -243,17 +397,22 @@ export function useStageTheme(vup: Ref<VupInfo | null>) {
     ] as const,
     async (_, __, onCleanup) => {
       const current = vup.value
-      extracted.value = fallbackPalette
-      if (!current) return
-      // 后台已明确指定模式及三色时无需 canvas 采样
-      if (
-        current.themeConfig?.mode &&
-        current.themeConfig?.primaryColor &&
-        current.themeConfig?.secondaryColor &&
-        current.themeConfig?.bgColor
-      ) {
+      if (!current) {
+        extracted.value = fallbackPalette
         return
       }
+      // 后台已明确指定模式及三色时无需 canvas 采样
+      if (hasFullAdminPalette(current)) {
+        extracted.value = fallbackPalette
+        return
+      }
+      // 同步命中持久/内存缓存时直接应用，零帧闪屏
+      const cached = findCachedPaletteForVup(current)
+      if (cached) {
+        extracted.value = cached
+        return
+      }
+      extracted.value = fallbackPalette
       let active = true
       onCleanup(() => {
         active = false
@@ -269,6 +428,17 @@ export function useStageTheme(vup: Ref<VupInfo | null>) {
     },
     { immediate: true },
   )
+
+  // VupHero <img> 完成解码并提取色板后，仅在命中当前主播首图时立即同步应用
+  watch(lastCachedUrl, (url) => {
+    const current = vup.value
+    if (!url || !current || hasFullAdminPalette(current)) return
+    const urls = stageImages(current)
+    if (urls[0] === url) {
+      const hit = getCachedPalette(url)
+      if (hit) extracted.value = hit
+    }
+  })
 
   const style = computed<Record<string, string>>(() => {
     const cfg = config.value
@@ -289,23 +459,43 @@ export function useStageTheme(vup: Ref<VupInfo | null>) {
       cfg?.bgColor && cfgBg && (light.value ? cfgBg.l >= 55 : cfgBg.l <= 45),
     )
 
+    const isNeutralBg = !useExactBg && bgSource.s <= 2
+    const isNeutralPrimary = !useExactPrimary && primary.s <= 2
+    const isNeutralSecondary = !useExactSecondary && secondary.s <= 2
+
     if (light.value) {
-      // 浅色主题：直接保留原图浅色/银白的真实色相与柔和饱和度
-      const baseS = clamp(bgSource.s, 4, 46)
-      const baseL = useExactBg ? bgSource.l : clamp(Math.max(bgSource.l, 93), 93, 97)
-      const toneS = clamp(primary.s, 8, 72)
-      const secS = clamp(secondary.s, 10, 70)
+      // 浅色主题：纯中性回退时保持 s=0 纯净白灰，彩色原图保留真实色相与柔和饱和度
+      const baseS = isNeutralBg ? 0 : clamp(bgSource.s, 4, 46)
+      const baseL = useExactBg ? bgSource.l : isNeutralBg ? 96 : clamp(Math.max(bgSource.l, 93), 93, 97)
+      const toneS = isNeutralPrimary ? 0 : clamp(primary.s, 8, 72)
+      const secS = isNeutralSecondary ? 0 : clamp(secondary.s, 10, 70)
 
-      const tone = useExactPrimary ? cfg!.primaryColor! : hslStr(primary.h, toneS, clamp(primary.l, 30, 40))
-      const hot = hslStr(primary.h, toneS, clamp((useExactPrimary ? primary.l : 36) - 5, 22, 40))
-      const accent = hslStr(primary.h, clamp(primary.s, 8, 65), 28)
-      const foil = hslStr(primary.h, clamp(primary.s, 10, 68), 54)
-      const cool = useExactSecondary ? cfg!.secondaryColor! : hslStr(secondary.h, secS, clamp(secondary.l, 32, 42))
+      const tone = useExactPrimary
+        ? cfg!.primaryColor!
+        : hslStr(primary.h, toneS, isNeutralPrimary ? 18 : clamp(primary.l, 30, 40))
+      const hot = hslStr(
+        primary.h,
+        toneS,
+        isNeutralPrimary ? 10 : clamp((useExactPrimary ? primary.l : 36) - 5, 22, 40),
+      )
+      const accent = hslStr(primary.h, isNeutralPrimary ? 0 : clamp(primary.s, 8, 65), isNeutralPrimary ? 14 : 28)
+      const foil = hslStr(primary.h, isNeutralPrimary ? 0 : clamp(primary.s, 10, 68), isNeutralPrimary ? 46 : 54)
+      const cool = useExactSecondary
+        ? cfg!.secondaryColor!
+        : hslStr(secondary.h, secS, isNeutralSecondary ? 36 : clamp(secondary.l, 32, 42))
       const base = useExactBg ? cfg!.bgColor! : hslStr(bgSource.h, baseS, baseL)
-      const soft = hslStr(bgSource.h, clamp(baseS + 2, 5, 48), clamp(baseL - 5, 86, 93))
-      const hero = hslStr(bgSource.h, clamp(bgSource.s, 6, 50), clamp(baseL - 2, 89, 95))
+      const soft = hslStr(
+        bgSource.h,
+        isNeutralBg ? 0 : clamp(baseS + 2, 5, 48),
+        isNeutralBg ? 91 : clamp(baseL - 5, 86, 93),
+      )
+      const hero = hslStr(
+        bgSource.h,
+        isNeutralBg ? 0 : clamp(bgSource.s, 6, 50),
+        isNeutralBg ? 94 : clamp(baseL - 2, 89, 95),
+      )
 
-      let ink = '#f7fcff'
+      let ink = isNeutralPrimary ? '#ffffff' : '#f7fcff'
       if (useExactPrimary) {
         const rgb = hexToRgb(cfg!.primaryColor!)
         if (rgb && relativeLuminance(rgb[0], rgb[1], rgb[2]) > 0.55) {
@@ -326,23 +516,37 @@ export function useStageTheme(vup: Ref<VupInfo | null>) {
       }
     }
 
-    // 深色主题：直接沿用原图深色色相与饱和度，不压成死黑
-    const baseS = clamp(bgSource.s, 8, 38)
-    const baseL = useExactBg ? bgSource.l : clamp(bgSource.l, 12, 19)
-    const toneS = clamp(primary.s, 10, 82)
-    const secS = clamp(secondary.s, 12, 82)
-    const toneL = clamp(82 - toneS * 0.08, 74, 83)
+    // 深色主题：纯中性回退时保持 s=0 纯净黑灰，彩色原图沿用真实色相与饱和度
+    const baseS = isNeutralBg ? 0 : clamp(bgSource.s, 8, 38)
+    const baseL = useExactBg ? bgSource.l : isNeutralBg ? 9 : clamp(bgSource.l, 12, 19)
+    const toneS = isNeutralPrimary ? 0 : clamp(primary.s, 10, 82)
+    const secS = isNeutralSecondary ? 0 : clamp(secondary.s, 12, 82)
+    const toneL = isNeutralPrimary ? 86 : clamp(82 - toneS * 0.08, 74, 83)
 
     const tone = useExactPrimary ? cfg!.primaryColor! : hslStr(primary.h, toneS, toneL)
-    const hot = hslStr(primary.h, clamp(primary.s, 10, 86), clamp((useExactPrimary ? primary.l : toneL) + 6, 80, 90))
-    const accent = hslStr(primary.h, clamp(primary.s, 8, 80), 88)
-    const foil = hslStr(primary.h, clamp(primary.s, 10, 76), 68)
-    const cool = useExactSecondary ? cfg!.secondaryColor! : hslStr(secondary.h, secS, 79)
+    const hot = hslStr(
+      primary.h,
+      isNeutralPrimary ? 0 : clamp(primary.s, 10, 86),
+      isNeutralPrimary ? 94 : clamp((useExactPrimary ? primary.l : toneL) + 6, 80, 90),
+    )
+    const accent = hslStr(primary.h, isNeutralPrimary ? 0 : clamp(primary.s, 8, 80), isNeutralPrimary ? 92 : 88)
+    const foil = hslStr(primary.h, isNeutralPrimary ? 0 : clamp(primary.s, 10, 76), isNeutralPrimary ? 64 : 68)
+    const cool = useExactSecondary
+      ? cfg!.secondaryColor!
+      : hslStr(secondary.h, secS, isNeutralSecondary ? 74 : 79)
     const base = useExactBg ? cfg!.bgColor! : hslStr(bgSource.h, baseS, baseL)
-    const soft = hslStr(bgSource.h, clamp(baseS, 8, 34), clamp(baseL + 7, 17, 26))
-    const hero = hslStr(bgSource.h, clamp(bgSource.s, 10, 40), clamp(baseL + 5, 16, 24))
+    const soft = hslStr(
+      bgSource.h,
+      isNeutralBg ? 0 : clamp(baseS, 8, 34),
+      isNeutralBg ? 15 : clamp(baseL + 7, 17, 26),
+    )
+    const hero = hslStr(
+      bgSource.h,
+      isNeutralBg ? 0 : clamp(bgSource.s, 10, 40),
+      isNeutralBg ? 12 : clamp(baseL + 5, 16, 24),
+    )
 
-    let ink = hslStr(primary.h, clamp(primary.s, 6, 36), 14)
+    let ink = isNeutralPrimary ? '#141414' : hslStr(primary.h, clamp(primary.s, 6, 36), 14)
     if (useExactPrimary) {
       const rgb = hexToRgb(cfg!.primaryColor!)
       if (rgb && relativeLuminance(rgb[0], rgb[1], rgb[2]) < 0.25) {

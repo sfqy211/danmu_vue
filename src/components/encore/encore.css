@@ -2,18 +2,18 @@
   container-type: inline-size;
 }
 .stage-theme {
-  --base: #171328;
-  --fg: #fff8fe;
-  --minor: #b5acc9;
-  --tone: #ff96c4;
-  --cool: #8bdeff;
-  --hot: #ffb5db;
-  --soft: #251f38;
+  --base: #141414;
+  --fg: #f5f5f5;
+  --minor: #a6a6a6;
+  --tone: #d9d9d9;
+  --cool: #b8b8b8;
+  --hot: #f0f0f0;
+  --soft: #222222;
   --rule: #ffffff1f;
-  --hero: #231734;
-  --ink: #2a112d;
-  --accent: #ffd1e8;
-  --foil: #ff83bc;
+  --hero: #1c1c1c;
+  --ink: #141414;
+  --accent: #ededed;
+  --foil: #a3a3a3;
   --space: clamp(18px, 3.65cqw, 42px);
   --mono: 'SFMono-Regular', Consolas, monospace;
   --edge: 4px;
@@ -26,6 +26,7 @@
   overflow: hidden;
   position: relative;
   isolation: isolate;
+  transition: background-color 0.22s ease;
   font:
     14px/1.45 'Inter',
     'PingFang SC',
@@ -33,23 +34,23 @@
     sans-serif;
   border-radius: 16px;
   font-variant-numeric: tabular-nums;
-  --hue: 315deg;
+  --hue: 0deg;
 }
 .stage-theme[data-artist='1'] {
-  --base: #f3f7fd;
+  --base: #f5f5f5;
   color-scheme: light;
-  --fg: #142b4c;
-  --minor: #516887;
-  --tone: #146795;
-  --cool: #b07522;
-  --hot: #12578c;
-  --soft: #e3edf7;
-  --rule: #183e6028;
-  --hero: #e5f2fc;
-  --ink: #f7fcff;
-  --accent: #194572;
-  --foil: #51a6e1;
-  --hue: 195deg;
+  --fg: #181818;
+  --minor: #5e5e5e;
+  --tone: #2b2b2b;
+  --cool: #555555;
+  --hot: #141414;
+  --soft: #e8e8e8;
+  --rule: #0000001a;
+  --hero: #efefef;
+  --ink: #ffffff;
+  --accent: #1f1f1f;
+  --foil: #737373;
+  --hue: 0deg;
 }
 
 /* 仅作用于前台统计弹窗，避免影响后台或其他 Element Plus 弹窗。 */
@@ -186,8 +187,8 @@
   overflow: hidden;
   position: relative;
   background:
-    radial-gradient(ellipse at 24% 160%, #764387 0, #4e2b64 32%, transparent 64%),
-    radial-gradient(ellipse at 0 0, #46386f, transparent 48%), var(--hero);
+    radial-gradient(ellipse at 24% 160%, color-mix(in srgb, var(--tone) 24%, transparent) 0, transparent 64%),
+    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--cool) 16%, transparent), transparent 48%), var(--hero);
   isolation: isolate;
 }
 .encore .poster:after {
@@ -211,8 +212,8 @@
   border: 1px solid #fff9;
   transform: rotate(-14deg);
   box-shadow:
-    0 0 6px #ffb6db88,
-    inset 0 0 10px #ffc5e755;
+    0 0 6px color-mix(in srgb, var(--tone) 50%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--tone) 30%, transparent);
   z-index: -2;
   pointer-events: none;
 }
@@ -231,7 +232,14 @@
   pointer-events: none;
   background:
     radial-gradient(circle at var(--px, 39%) var(--py, 37%), #fff6, transparent 20%),
-    linear-gradient(112deg, transparent 16%, #ff8fc838 30%, transparent 45%, transparent 83%, #4d44cd66);
+    linear-gradient(
+      112deg,
+      transparent 16%,
+      color-mix(in srgb, var(--tone) 18%, transparent) 30%,
+      transparent 45%,
+      transparent 83%,
+      color-mix(in srgb, var(--cool) 24%, transparent)
+    );
   mix-blend-mode: screen;
 }
 .encore .byline {
@@ -782,9 +790,9 @@
   background: conic-gradient(
     from -50deg at 17% 130%,
     transparent,
-    #ffcaff25 20deg,
+    color-mix(in srgb, var(--tone) 12%, transparent) 20deg,
     transparent 23deg 59deg,
-    #ffd8fa1c 70deg,
+    color-mix(in srgb, var(--cool) 10%, transparent) 70deg,
     transparent 74deg
   );
 }
@@ -1297,10 +1305,11 @@
   height: 100%;
   overflow: auto;
   scrollbar-gutter: stable;
-  background: #151322;
+  background: #141414;
+  transition: background-color 0.22s ease;
 }
 .encore:has([data-artist='1']) {
-  background: #f3f7fd;
+  background: #f5f5f5;
 }
 .encore .venue {
   overflow: clip;
@@ -1496,6 +1505,24 @@
   scrollbar-color: var(--rule) transparent;
   scrollbar-width: thin;
   overflow-anchor: none;
+  transition: opacity 0.14s ease;
+}
+.encore .stream.is-updating {
+  opacity: 0.65;
+}
+.encore .stream-busy {
+  position: sticky;
+  top: 6px;
+  z-index: 4;
+  width: fit-content;
+  margin: 0 auto -26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--soft) 92%, transparent);
+  border: 1px solid var(--rule);
+  pointer-events: none;
 }
 .encore .virtual-row {
   position: absolute;

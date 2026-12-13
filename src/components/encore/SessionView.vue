@@ -19,6 +19,7 @@
     :timeline="timeline"
     :songs="songs"
     :cursor="cursor"
+    @scrub="scrub"
     @seek="go"
     @expand="$emit('timeline')"
   />
@@ -111,6 +112,10 @@ function onOverview(total: number, bins?: [number, number][]) {
     if (summary.value && !summary.value.timeline?.length)
       store.sessionSummary = { ...summary.value, timeline: bins }
   }
+}
+function scrub(t: number) {
+  cursor.value = t
+  messages.value?.scrub(t)
 }
 function go(t: number) {
   cursor.value = t

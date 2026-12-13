@@ -1,7 +1,17 @@
 <template>
   <section class="poster" :aria-label="vup.name + ' 主播信息'" @pointermove="shine">
     <div class="art" aria-hidden="true">
-      <img v-if="image" :key="image" :src="image" alt="" referrerpolicy="no-referrer" @error="imageIndex++" />
+      <img
+        v-if="image"
+        :key="image"
+        :src="image"
+        alt=""
+        referrerpolicy="no-referrer"
+        fetchpriority="high"
+        decoding="async"
+        @load="onImageLoad"
+        @error="imageIndex++"
+      />
     </div>
     <div class="halo" aria-hidden="true"></div>
     <div class="beam" aria-hidden="true"></div>
@@ -44,12 +54,17 @@
 import { computed, ref } from 'vue'
 import type { VupInfo } from '../../api/danmaku'
 import { stageImages } from '../../constants/vups'
+import { sampleLoadedStageImage } from '../../composables/useStageTheme'
 import { compact } from '../encore/format'
 
 const props = defineProps<{ vup: VupInfo; sign?: string }>()
 const playlist = computed(() => (/^https?:\/\//i.test(props.vup.playlistUrl) ? props.vup.playlistUrl : ''))
 const imageIndex = ref(0)
 const image = computed(() => stageImages(props.vup)[imageIndex.value])
+function onImageLoad(event: Event) {
+  const img = event.target as HTMLImageElement | null
+  if (img && image.value) sampleLoadedStageImage(image.value, img)
+}
 const bio = computed(() => {
   const { followers, guardNum, videoCount } = props.vup
   return [

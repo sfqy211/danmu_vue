@@ -215,6 +215,7 @@ import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick } from 'vue
 import { useVirtualizer, measureElement } from '@tanstack/vue-virtual';
 import { useDanmakuStore } from '../stores/danmakuStore';
 import {getSessionDanmaku,type Danmaku,type MessageQuery} from '../api/danmaku';
+import { getCachedFullSessionDanmaku } from '../composables/danmakuCache';
 import FansMedal from './FansMedal.vue';
 import { getWealthLevelUrl } from '../constants/wealthLevel';
 import { getGuardIconUrl } from '../constants/guardIcon';
@@ -252,8 +253,41 @@ function getNextBatch(loaded: number): { page: number; pageSize: number } {
   return { page: Math.floor(loaded / 2000) + 1, pageSize: 2000 }
 }
 
+function appendMergedMessages(base: Danmaku[], incoming: Danmaku[]): Danmaku[] {
+  const combined = base.slice()
+  // 保留旧录制中相邻双语 SC 的合并，含分页边界。
+  for (const msg of incoming) {
+    const prev = combined.at(-1)
+    if (
+      msg.isSC &&
+      prev?.isSC &&
+      msg.uid === prev.uid &&
+      msg.price === prev.price &&
+      Math.abs(msg.timestamp - prev.timestamp) <= 2000 &&
+      msg.content !== prev.content &&
+      !prev.contentJpn
+    ) {
+      combined[combined.length - 1] = { ...prev, contentJpn: msg.content }
+    } else {
+      combined.push(msg)
+    }
+  }
+  return combined
+}
+
 async function loadMore(autoPrefetch = false){
   if(loading.value||!hasMore.value)return
+  if(!filtering.value && !initialized.value && fetchedCount.value===0){
+    const fullCached = getCachedFullSessionDanmaku(props.sessionId)
+    if(fullCached){
+      danmakuList.value = appendMergedMessages([], fullCached)
+      total.value = fullCached.length
+      fetchedCount.value = fullCached.length
+      initialized.value = true
+      exhausted.value = true
+      return
+    }
+  }
   const activeController=new AbortController()
   controller=activeController
   const {signal}=activeController
@@ -264,16 +298,7 @@ async function loadMore(autoPrefetch = false){
   try {
     const data=await getSessionDanmaku(props.sessionId,reqPage,pageSize,query.value,signal)
     if(signal.aborted)return
-    const combined=danmakuList.value.slice()
-    // 保留旧录制中相邻双语 SC 的合并，含分页边界。
-    for(const msg of data.danmaku){
-      const prev=combined.at(-1)
-      if(msg.isSC && prev?.isSC && msg.uid===prev.uid && msg.price===prev.price &&
-        Math.abs(msg.timestamp-prev.timestamp)<=2000 && msg.content!==prev.content && !prev.contentJpn){
-        combined[combined.length-1]={...prev,contentJpn:msg.content}
-      }else combined.push(msg)
-    }
-    danmakuList.value=combined
+    danmakuList.value=appendMergedMessages(danmakuList.value, data.danmaku)
     total.value=data.total
     fetchedCount.value+=data.danmaku.length
     initialized.value=true

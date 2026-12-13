@@ -46,13 +46,15 @@
     </div>
     <div
       class="stream"
+      :class="{ 'is-updating': loading && rows.length > 0 }"
       ref="scroller"
       :aria-busy="loading"
       @scroll.passive="onScroll"
       :style="{ '--text-size': (store.zoomLevel / 100) * 13 + 'px' }"
     >
+      <div v-if="loading && rows.length > 0" class="stream-busy" aria-live="polite">正在定位弹幕…</div>
       <div v-if="failure" class="empty">弹幕加载失败 <button @click="retry()">重试</button></div>
-      <div v-else-if="loading" class="empty">正在查询弹幕…</div>
+      <div v-else-if="loading && !rows.length" class="empty">正在查询弹幕…</div>
       <div v-else-if="!rows.length" class="empty">
         {{ total ? '此页用户已被屏蔽' : searching ? '没有匹配的记录' : '暂无弹幕' }}
       </div>
@@ -90,6 +92,13 @@ import { useRoute } from 'vue-router'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { getSessionDanmaku, type Danmaku, type SessionInfo, type MessageQuery } from '../../api/danmaku'
 import { useDanmakuStore } from '../../stores/danmakuStore'
+import {
+  cancelSessionPrefetch,
+  querySessionDanmakuCache,
+  recordSessionPage,
+  startSessionBackgroundPrefetch,
+  type CachedDanmakuPage,
+} from '../../composables/danmakuCache'
 import MessageRow from './MessageRow.vue'
 const props = defineProps<{ session: SessionInfo; needsTimeline: boolean }>()
 const emit = defineEmits<{
@@ -133,12 +142,75 @@ function measure(el: Element | ComponentPublicInstance | null) {
 let controller: AbortController | undefined
 let retry: () => void = () => {}
 let moving = false
+let renderSeq = 0
+const isLiveSession = computed(() => !props.session.end_time || props.session.end_time <= 0)
+
+function isSamePagePayload(nextList: Danmaku[], nextPage: number): boolean {
+  const cur = store.danmakuList
+  if (page.value !== nextPage || cur.length !== nextList.length) return false
+  if (cur.length === 0) return true
+  return cur[0].id === nextList[0].id && cur[cur.length - 1].id === nextList[nextList.length - 1].id
+}
+
+async function applyPageData(
+  data: CachedDanmakuPage,
+  query: MessageQuery,
+  seq: number,
+  emitPos = true,
+) {
+  if (!searching.value) {
+    originalTotal.value = data.total
+    emit('overview', data.total, data.timeline)
+  }
+  const samePage = isSamePagePayload(data.danmaku, data.page)
+  total.value = data.total
+  page.value = data.page
+  pages.value = data.totalPages
+  const selected = data.danmaku[data.seekIndex ?? 0]
+  highlight.value = query.at != null ? selected?.id || '' : ''
+  if (!samePage) {
+    store.danmakuList = data.danmaku
+  }
+  loading.value = false
+  moving = true
+  if (!samePage) {
+    await nextTick()
+    if (seq !== renderSeq) return
+  }
+  const idx = Math.max(
+    0,
+    rows.value.findIndex((r) => r.id === selected?.id),
+  )
+  if (rows.value.length) {
+    virtualizer.value.scrollToIndex(idx, {
+      align: query.last ? 'end' : query.at != null ? 'center' : 'start',
+    })
+    if (emitPos) emit('position', rows.value[idx].timestamp)
+  }
+  requestAnimationFrame(() => {
+    if (seq === renderSeq) moving = false
+  })
+}
+
 async function load(target = 1, query: MessageQuery = {}) {
   controller?.abort()
-  controller = new AbortController()
-  const signal = controller.signal
+  const seq = ++renderSeq
   retry = () => load(target, query)
   failure.value = false
+
+  const needTimelineNow = props.needsTimeline && originalTotal.value == null
+  const canUseCache = !searching.value
+  if (canUseCache) {
+    const cached = querySessionDanmakuCache(props.session.id, target, 200, query)
+    if (cached && (!needTimelineNow || cached.timeline?.length)) {
+      await applyPageData(cached, query, seq)
+      startSessionBackgroundPrefetch(props.session.id, cached.total, isLiveSession.value)
+      return
+    }
+  }
+
+  controller = new AbortController()
+  const signal = controller.signal
   loading.value = true
   moving = true
   try {
@@ -149,42 +221,34 @@ async function load(target = 1, query: MessageQuery = {}) {
       {
         ...filters.value,
         ...query,
-        includeTimeline: (props.needsTimeline && originalTotal.value == null) || undefined,
+        includeTimeline: needTimelineNow || undefined,
       },
       signal,
     )
-    if (signal.aborted) return
-    if (!searching.value) {
-      originalTotal.value = data.total
-      emit('overview', data.total, data.timeline)
+    if (signal.aborted || seq !== renderSeq) return
+    if (canUseCache) {
+      recordSessionPage(props.session.id, data, isLiveSession.value)
+      startSessionBackgroundPrefetch(props.session.id, data.total, isLiveSession.value)
     }
-    total.value = data.total
-    page.value = data.page
-    pages.value = data.totalPages
-    const selected = data.danmaku[data.seekIndex ?? 0]
-    highlight.value = query.at != null ? selected?.id || '' : ''
-    store.danmakuList = data.danmaku
-    loading.value = false
-    await nextTick()
-    if (signal.aborted) return
-    const idx = Math.max(
-      0,
-      rows.value.findIndex((r) => r.id === selected?.id),
-    )
-    if (rows.value.length) {
-      virtualizer.value.scrollToIndex(idx, { align: query.last ? 'end' : query.at != null ? 'center' : 'start' })
-      emit('position', rows.value[idx].timestamp)
-    }
-    requestAnimationFrame(() => {
-      if (!signal.aborted) moving = false
-    })
+    await applyPageData(data, query, seq)
   } catch {
-    if (!signal.aborted) {
+    if (!signal.aborted && seq === renderSeq) {
       failure.value = true
       loading.value = false
       moving = false
     }
   }
+}
+
+/** 拖动热度条时的实时预览：命中前端缓存则 0ms 跟手刷新，未命中时不发请求避免抖动。 */
+function scrub(at: number) {
+  if (searching.value || context.value) return
+  const cached = querySessionDanmakuCache(props.session.id, 1, 200, { at })
+  if (!cached) return
+  controller?.abort()
+  const seq = ++renderSeq
+  failure.value = false
+  void applyPageData(cached, { at }, seq, false)
 }
 function onScroll() {
   if (moving || loading.value || !scroller.value) return
@@ -265,6 +329,9 @@ watch(
   },
   { immediate: true },
 )
-onUnmounted(() => controller?.abort())
-defineExpose({ seek, byUser })
+onUnmounted(() => {
+  controller?.abort()
+  cancelSessionPrefetch(props.session.id)
+})
+defineExpose({ seek, scrub, byUser })
 </script>

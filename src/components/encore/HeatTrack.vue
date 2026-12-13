@@ -39,7 +39,7 @@
         aria-label="定位到本场时间"
         :aria-valuetext="clock(cursor - start, true)"
         @pointermove="preview"
-        @input="drag = Number(($event.target as HTMLInputElement).value)"
+        @input="onInput"
         @change="jump"
         @blur="clearPreview"
       />
@@ -51,7 +51,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { clock } from './format'
 import type { SongRequest } from '../../api/danmaku'
 const props = defineProps<{
@@ -61,9 +61,11 @@ const props = defineProps<{
   cursor: number
   songs?: SongRequest[]
 }>()
-const emit = defineEmits<{ seek: [time: number]; expand: [] }>()
+const emit = defineEmits<{ seek: [time: number]; scrub: [time: number]; expand: [] }>()
 const hover = ref<number>()
 const drag = ref<number>()
+let scrubRaf = 0
+let pendingScrub: number | undefined
 const minute = (t: number) => Math.floor(t / 60000) * 60000
 const frequency = computed(() => new Map(props.timeline))
 const span = computed(() =>
@@ -90,9 +92,33 @@ function preview(event: PointerEvent) {
 function clearPreview() {
   hover.value = undefined
   drag.value = undefined
+  if (scrubRaf) {
+    cancelAnimationFrame(scrubRaf)
+    scrubRaf = 0
+  }
+  pendingScrub = undefined
+}
+function onInput(e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
+  drag.value = value
+  pendingScrub = props.start + value
+  if (!scrubRaf) {
+    scrubRaf = requestAnimationFrame(() => {
+      scrubRaf = 0
+      if (pendingScrub != null) {
+        const target = pendingScrub
+        pendingScrub = undefined
+        emit('scrub', target)
+      }
+    })
+  }
 }
 function jump(e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
   clearPreview()
-  emit('seek', props.start + Number((e.target as HTMLInputElement).value))
+  emit('seek', props.start + value)
 }
+onUnmounted(() => {
+  if (scrubRaf) cancelAnimationFrame(scrubRaf)
+})
 </script>

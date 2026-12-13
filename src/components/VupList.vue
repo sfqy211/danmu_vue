@@ -75,6 +75,8 @@
               'is-selected': store.currentVup?.uid === artist.uid
             }"
             :aria-label="`进入 ${artist.name} 的主页`"
+            @pointerenter="prefetchStageTheme(artist)"
+            @focus="prefetchStageTheme(artist)"
             @click="selectStreamer(artist.uid)"
           >
             <span class="avatar-ring" :class="{ 'is-living': artist.isLiving }">
@@ -124,6 +126,7 @@ import TopNav from './TopNav.vue';
 import { DataLine, Search } from '@element-plus/icons-vue';
 import { useDanmakuStore } from '../stores/danmakuStore';
 import type { VupInfo } from '../api/danmaku';
+import { prefetchStageTheme } from '../composables/useStageTheme';
 
 type FilterType = 'all' | 'living' | 'monitor';
 
