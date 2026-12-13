@@ -84,6 +84,15 @@
         <button
           type="button"
           class="nav-btn"
+          :class="{ active: route.name === 'recommend' }"
+          @click="router.push('/recommend')"
+        >
+          <el-icon aria-hidden="true"><Trophy /></el-icon>
+          <span>当季推荐</span>
+        </button>
+        <button
+          type="button"
+          class="nav-btn"
           :class="{ active: route.name === 'vup-list' }"
           @click="router.push('/vup-list')"
         >
@@ -98,7 +107,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { ArrowDown, HomeFilled, List, Search } from '@element-plus/icons-vue';
+import { ArrowDown, HomeFilled, List, Search, Trophy } from '@element-plus/icons-vue';
 import { useDanmakuStore } from '../stores/danmakuStore';
 import SiteLogo from './SiteLogo.vue';
 

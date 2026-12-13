@@ -13,6 +13,7 @@
           <img :src="vup.avatarUrl" alt="" />{{ vup.name }} · 进入直播间 ↗
         </a>
         <ArtistSwitcher v-if="vup" :current="vup" :artists="store.vups" @select="switchArtist" />
+        <router-link to="/recommend" class="more recommend-link">当季推荐 <span>✦</span></router-link>
         <router-link to="/vup-list" class="more artists-link">全部主播 <span>↗</span></router-link>
         <Header ref="tools" v-model:dark="dark" :theme-style="style" />
       </header>
@@ -55,7 +56,13 @@
       <div v-else class="empty">
         暂时没有可展示的主播 <button class="more" @click="retryArtists">重新加载</button>
       </div>
-      <footer><span>VUP 弹幕站</span><router-link to="/vup-list">全部主播 ↗</router-link></footer>
+      <footer>
+        <span>VUP 弹幕站</span>
+        <div class="footer-links">
+          <router-link to="/recommend">当季推荐 ✦</router-link>
+          <router-link to="/vup-list">全部主播 ↗</router-link>
+        </div>
+      </footer>
     </div>
   </div>
 </template>

@@ -9,10 +9,14 @@ import {
   getIngestNodes, createIngestNode, toggleIngestNode, deleteIngestNode, getIngestUploads,
   type IngestNode, type IngestUpload,
   type BiliAccount, type AccountAssignment,
-  parseThemeConfig, type VupThemeConfig
+  parseThemeConfig, type VupThemeConfig,
+  parseRecommendConfig, createDefaultRecommendDimensions, DEFAULT_RECOMMEND_DIMENSION_LABELS,
+  type RecommendTier, type VupRecommendConfig
 } from '../api/danmaku';
 import { getAdminChangelog, addChangelog, updateChangelog, deleteChangelog, type ChangelogEntry } from '../api/danmaku';
 import LogViewer from '../components/LogViewer.vue';
+import RadarHexChart from '../components/RadarHexChart.vue';
+import MarkdownContent from '../components/MarkdownContent.vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { 
   Refresh, SwitchButton, Plus, VideoPlay, Delete, EditPen, 
@@ -38,6 +42,7 @@ interface Room {
   remark?: string;
   playlist_url?: string;
   theme_config?: string;
+  recommend_config?: string;
 }
 
 interface AdminSession {
@@ -94,6 +99,8 @@ const rooms = ref<Room[]>([]);
 const newRoom = ref({ roomId: '', name: '', uid: '', remark: '', playlist_url: '' });
 const adding = ref(false);
 const editDialogVisible = ref(false);
+const editDialogTab = ref<'basic' | 'recommend'>('basic');
+const recDescMode = ref<'split' | 'edit' | 'preview'>('split');
 const createEmptyThemeForm = () => ({
   mode: '' as '' | 'dark' | 'light',
   layout: '' as '' | 'left' | 'right',
@@ -103,7 +110,19 @@ const createEmptyThemeForm = () => ({
   bgColor: '',
   heroImageUrl: ''
 });
-const editForm = ref({ id: 0, name: '', remark: '', playlist_url: '', theme: createEmptyThemeForm() });
+const createEmptyRecommendForm = () => ({
+  tier: '' as '' | RecommendTier,
+  dimensions: createDefaultRecommendDimensions(),
+  description: ''
+});
+const editForm = ref({
+  id: 0,
+  name: '',
+  remark: '',
+  playlist_url: '',
+  theme: createEmptyThemeForm(),
+  recommend: createEmptyRecommendForm()
+});
 const healthCheckLoading = ref(false);
 const healthCheckReport = ref<HealthCheckReport | null>(null);
 
@@ -276,8 +295,20 @@ const batchRestartRooms = async () => {
   }
 };
 
-const openEditRoom = (row: Room) => {
+const getRoomRecommendTier = (row: Room): RecommendTier | '' => {
+  return parseRecommendConfig(row.recommend_config)?.tier ?? '';
+};
+
+const getRecommendAccent = (tier: '' | RecommendTier) => {
+  if (tier === 'SSR') return isDarkMode.value ? '#e4be73' : '#9a6b1d';
+  if (tier === 'SR') return isDarkMode.value ? '#c4a8f2' : '#6746a3';
+  if (tier === 'R') return isDarkMode.value ? '#88c5cf' : '#2f6d79';
+  return isDarkMode.value ? '#d8a7b1' : '#8a5a68';
+};
+
+const openEditRoom = (row: Room, initialTab: 'basic' | 'recommend' = 'basic') => {
   const parsed = parseThemeConfig(row.theme_config);
+  const parsedRec = parseRecommendConfig(row.recommend_config);
   editForm.value = {
     id: row.id,
     name: row.name || '',
@@ -291,13 +322,31 @@ const openEditRoom = (row: Room) => {
       secondaryColor: parsed?.secondaryColor || '',
       bgColor: parsed?.bgColor || '',
       heroImageUrl: parsed?.heroImageUrl || ''
+    },
+    recommend: {
+      tier: parsedRec?.tier || '',
+      dimensions: parsedRec?.dimensions
+        ? parsedRec.dimensions.map((d) => ({ ...d }))
+        : createDefaultRecommendDimensions(),
+      description: parsedRec?.description || ''
     }
   };
+  editDialogTab.value = initialTab;
   editDialogVisible.value = true;
 };
 
 const resetEditTheme = () => {
   editForm.value.theme = createEmptyThemeForm();
+};
+
+const resetEditRecommend = () => {
+  editForm.value.recommend = createEmptyRecommendForm();
+};
+
+const resetRecommendDimensionLabels = () => {
+  editForm.value.recommend.dimensions.forEach((dim, idx) => {
+    dim.label = DEFAULT_RECOMMEND_DIMENSION_LABELS[idx];
+  });
 };
 
 const saveRoomEdit = async () => {
@@ -331,13 +380,37 @@ const saveRoomEdit = async () => {
 
   const themeConfigStr = Object.keys(themePayload).length > 0 ? JSON.stringify(themePayload) : '';
 
+  const rec = editForm.value.recommend;
+  const cleanDims = DEFAULT_RECOMMEND_DIMENSION_LABELS.map((defaultLabel, idx) => {
+    const item = rec.dimensions[idx];
+    const label = (item?.label || '').trim().slice(0, 10) || defaultLabel;
+    const value = Math.round(Math.min(5, Math.max(0, Number(item?.value) || 0)) * 100) / 100;
+    return { label, value };
+  });
+  const hasMeaningfulDim = cleanDims.some(
+    (d, idx) => d.value > 0 || d.label !== DEFAULT_RECOMMEND_DIMENSION_LABELS[idx]
+  );
+  const cleanDesc = (rec.description || '').replace(/\r\n/g, '\n').trim();
+  const recPayload: Partial<VupRecommendConfig> = {};
+  if (rec.tier === 'SSR' || rec.tier === 'SR' || rec.tier === 'R') {
+    recPayload.tier = rec.tier;
+  }
+  if (hasMeaningfulDim || recPayload.tier) {
+    recPayload.dimensions = cleanDims;
+  }
+  if (cleanDesc) {
+    recPayload.description = cleanDesc;
+  }
+  const recommendConfigStr = Object.keys(recPayload).length > 0 ? JSON.stringify(recPayload) : '';
+
   try {
     await adminApi.put(`/admin/rooms/${editForm.value.id}`, {
       roomId: 0, // Not used
       name: 'Unknown', // Not used
       remark: editForm.value.remark,
       playlistUrl: editForm.value.playlist_url,
-      themeConfig: themeConfigStr
+      themeConfig: themeConfigStr,
+      recommendConfig: recommendConfigStr
     }, getAuthConfig());
     ElMessage.success('更新成功');
     editDialogVisible.value = false;
@@ -965,7 +1038,8 @@ const normalizeRoomRow = (row: any): Room => ({
   account_uid: row.account_uid ?? null,
   remark: row.remark ?? '',
   playlist_url: row.playlist_url ?? '',
-  theme_config: row.theme_config ?? row.themeConfig ?? ''
+  theme_config: row.theme_config ?? row.themeConfig ?? '',
+  recommend_config: row.recommend_config ?? row.recommendConfig ?? ''
 });
 
 const normalizeSessionRow = (row: any): AdminSession => ({
@@ -1667,6 +1741,18 @@ watch(activeSection, async (val) => {
                       <span v-else>-</span>
                     </template>
                   </el-table-column>
+                  <el-table-column label="当季推荐" width="96" align="center">
+                    <template #default="scope">
+                      <button
+                        type="button"
+                        class="rec-tier-btn"
+                        :class="getRoomRecommendTier(scope.row) ? `is-${getRoomRecommendTier(scope.row).toLowerCase()}` : 'is-none'"
+                        @click="openEditRoom(scope.row, 'recommend')"
+                      >
+                        {{ getRoomRecommendTier(scope.row) || '未上榜' }}
+                      </button>
+                    </template>
+                  </el-table-column>
                   <el-table-column label="开启监控" width="100" align="center">
                     <template #default="scope">
                       <el-switch
@@ -2200,74 +2286,173 @@ watch(activeSection, async (val) => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="editDialogVisible" :title="editForm.name ? `修改主播配置 · ${editForm.name}` : '修改主播配置'" width="520px">
-      <div class="dialog-form">
-        <div class="theme-field-row">
-          <span class="theme-field-label">备注</span>
-          <el-input v-model="editForm.remark" placeholder="备注" clearable />
-        </div>
-        <div class="theme-field-row">
-          <span class="theme-field-label">歌单链接</span>
-          <el-input v-model="editForm.playlist_url" placeholder="歌单链接" clearable />
-        </div>
+    <el-dialog v-model="editDialogVisible" :title="editForm.name ? `修改主播配置 · ${editForm.name}` : '修改主播配置'" :width="editDialogTab === 'recommend' ? 'min(94vw, 680px)' : 'min(94vw, 540px)'" align-center>
+      <el-tabs v-model="editDialogTab" class="room-edit-tabs">
+        <el-tab-pane label="基础与外观" name="basic">
+          <div class="dialog-form">
+            <div class="theme-field-row">
+              <span class="theme-field-label">备注</span>
+              <el-input v-model="editForm.remark" placeholder="备注" clearable />
+            </div>
+            <div class="theme-field-row">
+              <span class="theme-field-label">歌单链接</span>
+              <el-input v-model="editForm.playlist_url" placeholder="歌单链接" clearable />
+            </div>
 
-        <div class="theme-section-header">
-          <span>主页外观配置（留空走自动取色/默认）</span>
-          <el-button link type="primary" size="small" @click="resetEditTheme">恢复自动</el-button>
-        </div>
+            <div class="theme-section-header">
+              <span>主页外观配置（留空走自动取色/默认）</span>
+              <el-button link type="primary" size="small" @click="resetEditTheme">恢复自动</el-button>
+            </div>
 
-        <div class="theme-field-row">
-          <span class="theme-field-label">默认模式</span>
-          <el-radio-group v-model="editForm.theme.mode" size="small">
-            <el-radio-button value="">自动(随主图)</el-radio-button>
-            <el-radio-button value="dark">深色</el-radio-button>
-            <el-radio-button value="light">浅色</el-radio-button>
-          </el-radio-group>
-        </div>
+            <div class="theme-field-row">
+              <span class="theme-field-label">默认模式</span>
+              <el-radio-group v-model="editForm.theme.mode" size="small">
+                <el-radio-button value="">自动(随主图)</el-radio-button>
+                <el-radio-button value="dark">深色</el-radio-button>
+                <el-radio-button value="light">浅色</el-radio-button>
+              </el-radio-group>
+            </div>
 
-        <div class="theme-field-row">
-          <span class="theme-field-label">按钮版式</span>
-          <el-radio-group v-model="editForm.theme.layout" size="small">
-            <el-radio-button value="">默认左侧</el-radio-button>
-            <el-radio-button value="left">左侧</el-radio-button>
-            <el-radio-button value="right">右侧镜像</el-radio-button>
-          </el-radio-group>
-        </div>
+            <div class="theme-field-row">
+              <span class="theme-field-label">按钮版式</span>
+              <el-radio-group v-model="editForm.theme.layout" size="small">
+                <el-radio-button value="">默认左侧</el-radio-button>
+                <el-radio-button value="left">左侧</el-radio-button>
+                <el-radio-button value="right">右侧镜像</el-radio-button>
+              </el-radio-group>
+            </div>
 
-        <div class="theme-field-row">
-          <span class="theme-field-label">角标文案</span>
-          <el-input v-model="editForm.theme.sign" placeholder="如 Celestial、Peach Soda（留空显示 Live Archive）" maxlength="40" clearable />
-        </div>
+            <div class="theme-field-row">
+              <span class="theme-field-label">角标文案</span>
+              <el-input v-model="editForm.theme.sign" placeholder="如 Celestial、Peach Soda（留空显示 Live Archive）" maxlength="40" clearable />
+            </div>
 
-        <div class="theme-field-row">
-          <span class="theme-field-label">主强调色</span>
-          <div class="theme-color-input">
-            <el-color-picker :model-value="editForm.theme.primaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.primaryColor = v || '')" />
-            <el-input v-model="editForm.theme.primaryColor" placeholder="#ff96c4（留空自动取主色）" clearable />
+            <div class="theme-field-row">
+              <span class="theme-field-label">主强调色</span>
+              <div class="theme-color-input">
+                <el-color-picker :model-value="editForm.theme.primaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.primaryColor = v || '')" />
+                <el-input v-model="editForm.theme.primaryColor" placeholder="#ff96c4（留空自动取主色）" clearable />
+              </div>
+            </div>
+
+            <div class="theme-field-row">
+              <span class="theme-field-label">副强调色</span>
+              <div class="theme-color-input">
+                <el-color-picker :model-value="editForm.theme.secondaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.secondaryColor = v || '')" />
+                <el-input v-model="editForm.theme.secondaryColor" placeholder="#8bdeff（留空自动提取/跟随主色）" clearable />
+              </div>
+            </div>
+
+            <div class="theme-field-row">
+              <span class="theme-field-label">背景底色</span>
+              <div class="theme-color-input">
+                <el-color-picker :model-value="editForm.theme.bgColor || null" @update:model-value="(v: string | null) => (editForm.theme.bgColor = v || '')" />
+                <el-input v-model="editForm.theme.bgColor" placeholder="#171328（留空按主色生成底色）" clearable />
+              </div>
+            </div>
+
+            <div class="theme-field-row">
+              <span class="theme-field-label">头图 URL</span>
+              <el-input v-model="editForm.theme.heroImageUrl" placeholder="覆盖默认直播封面（支持 https:// 或 / 路径）" clearable />
+            </div>
           </div>
-        </div>
+        </el-tab-pane>
 
-        <div class="theme-field-row">
-          <span class="theme-field-label">副强调色</span>
-          <div class="theme-color-input">
-            <el-color-picker :model-value="editForm.theme.secondaryColor || null" @update:model-value="(v: string | null) => (editForm.theme.secondaryColor = v || '')" />
-            <el-input v-model="editForm.theme.secondaryColor" placeholder="#8bdeff（留空自动提取/跟随主色）" clearable />
+        <el-tab-pane label="当季推荐" name="recommend">
+          <div class="dialog-form">
+            <div class="rec-header-row">
+              <div class="theme-field-row" style="flex: 1">
+                <span class="theme-field-label">推荐等级</span>
+                <el-radio-group v-model="editForm.recommend.tier" size="small">
+                  <el-radio-button value="">不上榜</el-radio-button>
+                  <el-radio-button value="SSR">SSR</el-radio-button>
+                  <el-radio-button value="SR">SR</el-radio-button>
+                  <el-radio-button value="R">R</el-radio-button>
+                </el-radio-group>
+              </div>
+              <div class="rec-header-actions">
+                <el-button link type="primary" size="small" @click="resetRecommendDimensionLabels">恢复默认维度</el-button>
+                <el-button link type="danger" size="small" @click="resetEditRecommend">清空推荐</el-button>
+              </div>
+            </div>
+
+            <div class="rec-editor-grid">
+              <div class="rec-sliders">
+                <div
+                  v-for="(dim, idx) in editForm.recommend.dimensions"
+                  :key="idx"
+                  class="rec-stat-row"
+                >
+                  <el-input
+                    v-model="dim.label"
+                    size="small"
+                    maxlength="10"
+                    :placeholder="DEFAULT_RECOMMEND_DIMENSION_LABELS[idx]"
+                    class="rec-stat-label-input"
+                  />
+                  <el-slider
+                    v-model="dim.value"
+                    :min="0"
+                    :max="5"
+                    :step="0.5"
+                    size="small"
+                    class="rec-stat-slider"
+                  />
+                  <el-input-number
+                    v-model="dim.value"
+                    :min="0"
+                    :max="5"
+                    :step="0.5"
+                    :precision="1"
+                    size="small"
+                    controls-position="right"
+                    class="rec-stat-input"
+                  />
+                </div>
+              </div>
+
+              <div class="rec-radar-preview">
+                <RadarHexChart
+                  :dimensions="editForm.recommend.dimensions"
+                  :accent="getRecommendAccent(editForm.recommend.tier)"
+                  :theme="isDarkMode ? 'dark' : 'light'"
+                />
+              </div>
+            </div>
+
+            <div class="rec-desc-field">
+              <div class="rec-desc-toolbar">
+                <span class="rec-desc-label">文字介绍（支持 Markdown）</span>
+                <el-radio-group v-model="recDescMode" size="small">
+                  <el-radio-button value="edit">编辑</el-radio-button>
+                  <el-radio-button value="split">分栏</el-radio-button>
+                  <el-radio-button value="preview">预览</el-radio-button>
+                </el-radio-group>
+              </div>
+              <div class="rec-md-workspace" :class="`mode-${recDescMode}`">
+                <div v-show="recDescMode !== 'preview'" class="rec-md-editor">
+                  <el-input
+                    v-model="editForm.recommend.description"
+                    type="textarea"
+                    :rows="6"
+                    maxlength="2000"
+                    show-word-limit
+                    placeholder="支持 **加粗**、*斜体*、~~删除线~~、- 列表、> 引用、[链接](https://...) 等 Markdown 语法"
+                  />
+                </div>
+                <div v-show="recDescMode !== 'edit'" class="rec-md-preview">
+                  <MarkdownContent
+                    v-if="editForm.recommend.description.trim()"
+                    :content="editForm.recommend.description"
+                    :theme="isDarkMode ? 'dark' : 'light'"
+                  />
+                  <div v-else class="rec-md-preview-empty">输入 Markdown 后在此实时预览效果</div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div class="theme-field-row">
-          <span class="theme-field-label">背景底色</span>
-          <div class="theme-color-input">
-            <el-color-picker :model-value="editForm.theme.bgColor || null" @update:model-value="(v: string | null) => (editForm.theme.bgColor = v || '')" />
-            <el-input v-model="editForm.theme.bgColor" placeholder="#171328（留空按主色生成底色）" clearable />
-          </div>
-        </div>
-
-        <div class="theme-field-row">
-          <span class="theme-field-label">头图 URL</span>
-          <el-input v-model="editForm.theme.heroImageUrl" placeholder="覆盖默认直播封面（支持 https:// 或 / 路径）" clearable />
-        </div>
-      </div>
+        </el-tab-pane>
+      </el-tabs>
       <template #footer>
         <el-button @click="editDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="saveRoomEdit">保存</el-button>
@@ -3288,5 +3473,203 @@ watch(activeSection, async (val) => {
   gap: 8px;
   flex: 1;
   min-width: 0;
+}
+
+.rec-tier-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.rec-tier-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.92;
+}
+
+.rec-tier-btn.is-ssr {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  background: rgba(168, 124, 48, 0.14);
+  border-color: rgba(168, 124, 48, 0.48);
+  color: #9a6b1d;
+}
+
+.rec-tier-btn.is-sr {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  background: rgba(116, 86, 176, 0.14);
+  border-color: rgba(116, 86, 176, 0.45);
+  color: #6746a3;
+}
+
+.rec-tier-btn.is-r {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  background: rgba(58, 124, 138, 0.14);
+  border-color: rgba(58, 124, 138, 0.45);
+  color: #2f6d79;
+}
+
+.admin-wrapper[data-theme="dark"] .rec-tier-btn.is-ssr {
+  background: rgba(228, 190, 115, 0.14);
+  border-color: rgba(228, 190, 115, 0.45);
+  color: #f3dba0;
+}
+
+.admin-wrapper[data-theme="dark"] .rec-tier-btn.is-sr {
+  background: rgba(196, 168, 242, 0.14);
+  border-color: rgba(196, 168, 242, 0.42);
+  color: #e2d2ff;
+}
+
+.admin-wrapper[data-theme="dark"] .rec-tier-btn.is-r {
+  background: rgba(136, 197, 207, 0.14);
+  border-color: rgba(136, 197, 207, 0.4);
+  color: #c6eaef;
+}
+
+.rec-tier-btn.is-none {
+  background: transparent;
+  border-color: var(--el-border-color);
+  color: var(--el-text-color-placeholder);
+  font-weight: 500;
+}
+
+.room-edit-tabs :deep(.el-tabs__header) {
+  margin-bottom: 14px;
+}
+
+.rec-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rec-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rec-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.rec-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rec-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rec-stat-label-input {
+  flex: 0 0 92px;
+  width: 92px;
+}
+
+.rec-stat-slider {
+  flex: 1;
+  min-width: 72px;
+}
+
+.rec-stat-input {
+  width: 82px;
+  flex-shrink: 0;
+}
+
+.rec-radar-preview {
+  width: 100%;
+  max-width: 230px;
+  margin: 0 auto;
+}
+
+.rec-desc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rec-desc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-desc-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+}
+
+.rec-md-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.rec-md-workspace.mode-split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rec-md-editor {
+  min-width: 0;
+}
+
+.rec-md-preview {
+  min-width: 0;
+  min-height: 138px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-lighter);
+  box-sizing: border-box;
+}
+
+.rec-md-preview-empty {
+  height: 100%;
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--el-text-color-placeholder);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .rec-editor-grid,
+  .rec-md-workspace.mode-split {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

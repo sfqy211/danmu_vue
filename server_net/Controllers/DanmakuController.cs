@@ -50,6 +50,7 @@ public class DanmakuController : ControllerBase
             hasMonitor = room.AutoRecord == 1,
             playlistUrl = room.PlaylistUrl,
             themeConfig = room.ThemeConfig,
+            recommendConfig = room.RecommendConfig,
             followers = room.Followers,
             guardNum = room.GuardNum,
             videoCount = room.VideoCount,

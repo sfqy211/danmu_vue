@@ -1,7 +1,16 @@
 <template>
   <div class="encore-settings">
-    <button class="tools" title="设置与工具" aria-label="设置与工具" @click="drawerVisible = true">
-      <el-icon><Setting /></el-icon>
+    <button
+      type="button"
+      class="tools"
+      :title="themeAction"
+      :aria-label="themeAction"
+      @click="isDarkMode = !isDarkMode"
+    >
+      <el-icon aria-hidden="true"><Sunny v-if="isDarkMode" /><Moon v-else /></el-icon>
+    </button>
+    <button type="button" class="tools" title="设置与工具" aria-label="设置与工具" @click="drawerVisible = true">
+      <el-icon aria-hidden="true"><Setting /></el-icon>
     </button>
     <!-- Settings Drawer -->
     <el-drawer
@@ -47,13 +56,6 @@
         <!-- Interface Settings -->
         <div class="drawer-section">
           <div class="section-title">界面设置</div>
-          <div class="drawer-item">
-            <div class="item-left">
-              <el-icon><Moon /></el-icon>
-              <span>深色模式</span>
-            </div>
-            <el-switch v-model="isDarkMode" @change="toggleTheme" />
-          </div>
           <div class="drawer-item">
             <div class="item-left">
               <el-icon><Clock /></el-icon>
@@ -223,6 +225,7 @@ import {
   InfoFilled,
   ArrowRight,
   Moon,
+  Sunny,
   ZoomIn,
   Histogram,
   Monitor,
@@ -282,6 +285,7 @@ const formatDate = (dateStr: string) => {
 
 const drawerVisible = ref(false)
 const isDarkMode = defineModel<boolean>('dark', { default: false })
+const themeAction = computed(() => (isDarkMode.value ? '切换到浅色模式' : '切换到深色模式'))
 const isMobile = ref(window.innerWidth <= 768)
 const props = defineProps<{ themeStyle: CSSProperties }>()
 const statsDialog = computed(() => ({
@@ -343,16 +347,6 @@ const openTimeline = () => {
 }
 
 defineExpose({ openStats, openRevenue, openTimeline })
-const toggleTheme = (val: boolean) => {
-  localStorage.setItem('encoreTheme', val ? 'dark' : 'light')
-  if (val) {
-    document.documentElement.classList.add('dark-mode')
-    document.documentElement.classList.add('dark')
-  } else {
-    document.documentElement.classList.remove('dark-mode')
-    document.documentElement.classList.remove('dark')
-  }
-}
 
 const handleZoom = (val: number) => {
   store.setZoomLevel(val)
@@ -367,10 +361,21 @@ onUnmounted(() => {
 })
 </script>
 <style scoped>
+.encore-settings {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
 .encore-settings .tools {
-  width: 32px;
+  width: 36px;
   font-size: 18px;
   color: var(--minor);
+  border-radius: 50%;
+}
+.encore-settings .tools:is(:hover, :focus-visible) {
+  color: var(--tone);
+  background: var(--soft);
 }
 .hidden-user-item {
   display: flex;

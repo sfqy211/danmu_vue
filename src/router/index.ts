@@ -3,6 +3,7 @@ import MainLayout from '../layouts/MainLayout.vue'
 import HomeView from '../views/HomeView.vue'
 
 const VupList = () => import('../components/VupList.vue')
+const RecommendView = () => import('../views/RecommendView.vue')
 const AdminView = () => import('../views/AdminView.vue')
 
 const router = createRouter({
@@ -26,6 +27,11 @@ const router = createRouter({
           path: 'vup-list', // 保留旧的 VUP 列表路由作为备用，或者给 HomeView 内部使用
           name: 'vup-list',
           component: VupList
+        },
+        {
+          path: 'recommend',
+          name: 'recommend',
+          component: RecommendView
         },
         {
           path: 'vup/:uid',

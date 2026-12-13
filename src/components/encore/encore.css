@@ -1329,6 +1329,28 @@
   white-space: nowrap;
   flex: none;
 }
+.encore .recommend-link {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 34%, var(--rule));
+  transition: background 0.18s, border-color 0.18s, transform 0.18s;
+}
+.encore .recommend-link:hover {
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
+  border-color: var(--tone);
+  transform: translateY(-1px);
+}
+.encore footer .footer-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
 .encore a {
   color: inherit;
   text-decoration: none;
@@ -1643,6 +1665,10 @@
     margin: 0;
     font-size: 12px;
   }
+  .encore .recommend-link {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
   .encore .sessions-rail {
     display: none;
   }
@@ -1706,7 +1732,8 @@
   .encore .stream .line-item button {
     min-height: 26px;
   }
-  .encore .artists-link span {
+  .encore .artists-link span,
+  .encore .recommend-link span {
     display: none;
   }
 }
@@ -1766,6 +1793,12 @@
   }
 }
 @container (max-width:400px) {
+  .encore .stage-head {
+    gap: 5px;
+  }
+  .encore .stage-head .nav-logo {
+    padding-right: 0;
+  }
   .encore .bar h3 {
     font-size: 14px;
   }

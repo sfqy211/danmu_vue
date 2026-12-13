@@ -204,6 +204,90 @@ export const parseThemeConfig = (raw: unknown): VupThemeConfig | undefined => {
   return { mode, layout, sign, primaryColor, secondaryColor, bgColor, heroImageUrl };
 };
 
+export type RecommendTier = 'SSR' | 'SR' | 'R';
+
+export interface RecommendDimension {
+  label: string;
+  value: number;
+}
+
+export interface VupRecommendConfig {
+  tier?: RecommendTier;
+  dimensions: RecommendDimension[];
+  description?: string;
+}
+
+export const DEFAULT_RECOMMEND_DIMENSION_LABELS: readonly string[] = [
+  '歌力',
+  '音色',
+  '杂谈',
+  '唱歌占比',
+  '态度',
+  '虚拟感'
+];
+
+const LEGACY_STAT_KEYS = ['vocals', 'timbre', 'chatting', 'singRatio', 'attitude', 'potential'] as const;
+
+export const createDefaultRecommendDimensions = (): RecommendDimension[] =>
+  DEFAULT_RECOMMEND_DIMENSION_LABELS.map((label) => ({ label, value: 0 }));
+
+export const parseRecommendConfig = (raw: unknown): VupRecommendConfig | undefined => {
+  if (!raw) return undefined;
+  let obj: any = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+
+  const rawTier = typeof obj.tier === 'string' ? obj.tier.trim().toUpperCase() : '';
+  const tier: RecommendTier | undefined =
+    rawTier === 'SSR' || rawTier === 'SR' || rawTier === 'R' ? rawTier : undefined;
+
+  const clampStat = (v: unknown) => {
+    const n = toNumber(v);
+    if (n === undefined) return 0;
+    return Math.round(Math.min(5, Math.max(0, n)) * 100) / 100;
+  };
+
+  let dimensions: RecommendDimension[];
+  if (Array.isArray(obj.dimensions) && obj.dimensions.length > 0) {
+    dimensions = DEFAULT_RECOMMEND_DIMENSION_LABELS.map((defaultLabel, idx) => {
+      const item = obj.dimensions[idx];
+      const rawLabel = typeof item?.label === 'string' ? item.label.trim().slice(0, 10) : '';
+      return {
+        label: rawLabel || defaultLabel,
+        value: clampStat(item?.value)
+      };
+    });
+  } else {
+    const rawStats = obj.stats && typeof obj.stats === 'object' ? obj.stats : {};
+    dimensions = LEGACY_STAT_KEYS.map((key, idx) => ({
+      label: DEFAULT_RECOMMEND_DIMENSION_LABELS[idx],
+      value: clampStat(key === 'singRatio' ? (rawStats.singRatio ?? rawStats.sing_ratio) : rawStats[key])
+    }));
+  }
+
+  const hasMeaningfulDim = dimensions.some(
+    (d, idx) => d.value > 0 || d.label !== DEFAULT_RECOMMEND_DIMENSION_LABELS[idx]
+  );
+  const description =
+    typeof obj.description === 'string'
+      ? obj.description.replace(/\r\n/g, '\n').trim() || undefined
+      : undefined;
+
+  if (!tier && !hasMeaningfulDim && !description) {
+    return undefined;
+  }
+
+  return { tier, dimensions, description };
+};
+
 export interface VupInfo {
   id: number;
   uid: string;
@@ -213,6 +297,7 @@ export interface VupInfo {
   hasMonitor: boolean;
   playlistUrl: string;
   themeConfig?: VupThemeConfig;
+  recommendConfig?: VupRecommendConfig;
   followers?: number;
   guardNum?: number;
   videoCount?: number;
@@ -234,6 +319,7 @@ const normalizeVup = (vup: any): VupInfo => {
   const hasMonitor = Boolean(vup.hasMonitor ?? vup.HasMonitor ?? autoRecord === 1);
   const playlistUrl = (vup.playlist_url ?? vup.playlistUrl ?? vup.PlaylistUrl ?? '').toString().trim();
   const themeConfig = parseThemeConfig(vup.theme_config ?? vup.themeConfig ?? vup.ThemeConfig);
+  const recommendConfig = parseRecommendConfig(vup.recommend_config ?? vup.recommendConfig ?? vup.RecommendConfig);
 
   return {
     id: toNumber(vup.id ?? vup.Id) ?? 0,
@@ -244,6 +330,7 @@ const normalizeVup = (vup: any): VupInfo => {
     hasMonitor,
     playlistUrl,
     themeConfig,
+    recommendConfig,
     followers: toNumber(vup.followers ?? vup.Followers),
     guardNum: toNumber(vup.guard_num ?? vup.guardNum ?? vup.GuardNum),
     videoCount: toNumber(vup.video_count ?? vup.videoCount ?? vup.VideoCount),

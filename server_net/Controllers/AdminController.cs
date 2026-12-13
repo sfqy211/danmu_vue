@@ -136,7 +136,8 @@ public class AdminController : ControllerBase
                 AccountUid = proc?.AccountUid,
                 Remark = room.Remark,
                 PlaylistUrl = room.PlaylistUrl,
-                ThemeConfig = room.ThemeConfig
+                ThemeConfig = room.ThemeConfig,
+                RecommendConfig = room.RecommendConfig
             });
         }
 
@@ -189,6 +190,12 @@ public class AdminController : ControllerBase
                 return BadRequest(new { error = themeErr });
             }
 
+            var (recOk, normalizedRec, recErr) = NormalizeRecommendConfig(dto.RecommendConfig);
+            if (!recOk)
+            {
+                return BadRequest(new { error = recErr });
+            }
+
             var room = new Room
             {
                 RoomId = realRoomId,
@@ -197,6 +204,7 @@ public class AdminController : ControllerBase
                 Remark = dto.Remark,
                 PlaylistUrl = string.IsNullOrWhiteSpace(dto.PlaylistUrl) ? null : dto.PlaylistUrl.Trim(),
                 ThemeConfig = normalizedTheme,
+                RecommendConfig = normalizedRec,
                 AutoRecord = 1
             };
 
@@ -255,6 +263,13 @@ public class AdminController : ControllerBase
             room.ThemeConfig = normalizedTheme;
         }
 
+        if (dto.RecommendConfig != null)
+        {
+            var (recOk, normalizedRec, recErr) = NormalizeRecommendConfig(dto.RecommendConfig);
+            if (!recOk) return BadRequest(new { error = recErr });
+            room.RecommendConfig = normalizedRec;
+        }
+
         // If Name or Uid update is needed, handle it here.
         // For now, only Remark is explicitly requested.
 
@@ -284,6 +299,143 @@ public class AdminController : ControllerBase
         catch (JsonException)
         {
             return (false, null, "主题配置 JSON 格式无效");
+        }
+    }
+
+    private static readonly HashSet<string> ValidRecommendTiers = new(StringComparer.Ordinal) { "SSR", "SR", "R" };
+    private static readonly (string Key, string DefaultLabel)[] DefaultRecommendDimensions =
+    {
+        ("vocals", "歌力"),
+        ("timbre", "音色"),
+        ("chatting", "杂谈"),
+        ("singRatio", "唱歌占比"),
+        ("attitude", "态度"),
+        ("potential", "虚拟感")
+    };
+
+    private static (bool Ok, string? Normalized, string? Error) NormalizeRecommendConfig(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (true, null, null);
+        var trimmed = raw.Trim();
+        if (trimmed.Length > 8192) return (false, null, "当季推荐配置内容过长");
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return (false, null, "当季推荐配置必须是 JSON 对象");
+            }
+
+            var root = doc.RootElement;
+            string? tier = null;
+            if (root.TryGetProperty("tier", out var tierProp) && tierProp.ValueKind == JsonValueKind.String)
+            {
+                var t = tierProp.GetString()?.Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(t))
+                {
+                    if (!ValidRecommendTiers.Contains(t))
+                        return (false, null, "推荐等级必须是 SSR、SR、R 或留空");
+                    tier = t;
+                }
+            }
+
+            var dimensions = new List<Dictionary<string, object>>();
+            if (root.TryGetProperty("dimensions", out var dimsProp) && dimsProp.ValueKind == JsonValueKind.Array)
+            {
+                var arr = dimsProp.EnumerateArray().ToList();
+                if (arr.Count != DefaultRecommendDimensions.Length)
+                    return (false, null, "六维配置必须包含 6 个维度");
+
+                for (int i = 0; i < DefaultRecommendDimensions.Length; i++)
+                {
+                    var item = arr[i];
+                    if (item.ValueKind != JsonValueKind.Object)
+                        return (false, null, $"第 {i + 1} 个维度格式无效");
+
+                    var label = DefaultRecommendDimensions[i].DefaultLabel;
+                    if (item.TryGetProperty("label", out var labelProp) && labelProp.ValueKind == JsonValueKind.String)
+                    {
+                        var l = labelProp.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(l))
+                        {
+                            if (l.Length > 10)
+                                return (false, null, $"维度名称「{l}」不能超过 10 个字");
+                            label = l;
+                        }
+                    }
+
+                    double value = 0;
+                    if (item.TryGetProperty("value", out var valProp) && valProp.ValueKind == JsonValueKind.Number)
+                    {
+                        var v = valProp.GetDouble();
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v < 0 || v > 5)
+                            return (false, null, $"六维数值「{label}」必须在 0 到 5 之间");
+                        value = Math.Round(v, 2);
+                    }
+
+                    dimensions.Add(new Dictionary<string, object>
+                    {
+                        ["label"] = label,
+                        ["value"] = value
+                    });
+                }
+            }
+            else if (root.TryGetProperty("stats", out var statsProp) && statsProp.ValueKind == JsonValueKind.Object)
+            {
+                // 向后兼容旧版固定 key 的 stats 结构
+                foreach (var (key, defaultLabel) in DefaultRecommendDimensions)
+                {
+                    double value = 0;
+                    if (statsProp.TryGetProperty(key, out var valProp) && valProp.ValueKind == JsonValueKind.Number)
+                    {
+                        var v = valProp.GetDouble();
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v < 0 || v > 5)
+                            return (false, null, $"六维数值 {key} 必须在 0 到 5 之间");
+                        value = Math.Round(v, 2);
+                    }
+                    dimensions.Add(new Dictionary<string, object>
+                    {
+                        ["label"] = defaultLabel,
+                        ["value"] = value
+                    });
+                }
+            }
+
+            string? description = null;
+            if (root.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String)
+            {
+                var d = descProp.GetString()?.Replace("\r\n", "\n").Trim();
+                if (!string.IsNullOrEmpty(d))
+                {
+                    if (d.Length > 2000) return (false, null, "推荐介绍文字不能超过 2000 字");
+                    description = d;
+                }
+            }
+
+            var hasMeaningfulDims = dimensions.Count == DefaultRecommendDimensions.Length &&
+                dimensions.Select((d, idx) =>
+                    (double)d["value"] > 0 ||
+                    !string.Equals((string)d["label"], DefaultRecommendDimensions[idx].DefaultLabel, StringComparison.Ordinal)
+                ).Any(x => x);
+
+            if (tier == null && !hasMeaningfulDims && description == null)
+            {
+                return (true, null, null);
+            }
+
+            var payload = new Dictionary<string, object>();
+            if (tier != null) payload["tier"] = tier;
+            if (dimensions.Count == DefaultRecommendDimensions.Length && (hasMeaningfulDims || tier != null))
+            {
+                payload["dimensions"] = dimensions;
+            }
+            if (description != null) payload["description"] = description;
+
+            return (true, JsonSerializer.Serialize(payload), null);
+        }
+        catch (JsonException)
+        {
+            return (false, null, "当季推荐配置 JSON 格式无效");
         }
     }
 
@@ -1332,6 +1484,7 @@ public class RoomDto
     public string? Remark { get; set; }
     public string? PlaylistUrl { get; set; }
     public string? ThemeConfig { get; set; }
+    public string? RecommendConfig { get; set; }
 }
 
 public class SessionDto

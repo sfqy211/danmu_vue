@@ -380,8 +380,20 @@ export function useStageTheme(vup: Ref<VupInfo | null>) {
     },
     set: (v: boolean) => {
       preference.value = v ? 'dark' : 'light'
+      localStorage.setItem('encoreTheme', preference.value)
     },
   })
+  // 挂到 body 的设置抽屉也要跟随当前明暗，只有手动切换时才保存偏好。
+  watch(
+    dark,
+    (enabled, _, onCleanup) => {
+      if (!enabled) return
+      const classes = document.documentElement.classList
+      classes.add('dark-mode', 'dark')
+      onCleanup(() => classes.remove('dark-mode', 'dark'))
+    },
+    { immediate: true },
+  )
   const light = computed(() => !dark.value)
   const layout = computed<'left' | 'right'>(() => (config.value?.layout === 'right' ? 'right' : 'left'))
   const sign = computed(() => config.value?.sign || undefined)

@@ -20,7 +20,7 @@
     >
       <img v-if="!failed.has(current.uid)" :src="current.avatarUrl" alt="" @error="failed.add(current.uid)" />
       <span v-else class="avatar-placeholder">{{ current.name.slice(0, 1) }}</span>
-      <span>{{ current.name }}</span>
+      <span class="picker-name">{{ current.name }}</span>
       <el-icon><ArrowDown /></el-icon>
     </button>
     <div v-if="open" class="picker-anchor" id="artist-panel">
@@ -168,7 +168,7 @@ onUnmounted(() => {
   border: 1px solid var(--rule);
   font-weight: 600;
   font-size: 13px;
-  max-width: min(230px, 40vw);
+  max-width: min(230px, 40vw, 100%);
 }
 .picker-trigger > span {
   overflow: hidden;
@@ -195,6 +195,22 @@ onUnmounted(() => {
   place-items: center;
   background: var(--tone);
   color: var(--ink);
+}
+@container (max-width: 400px) {
+  .artist-switcher .picker-trigger {
+    padding: 4px;
+    gap: 4px;
+  }
+}
+@container (max-width: 355px) {
+  .picker-trigger .picker-name {
+    display: none;
+  }
+}
+@container (max-width: 320px) {
+  .picker-trigger .el-icon {
+    display: none;
+  }
 }
 .picker-anchor {
   position: absolute;

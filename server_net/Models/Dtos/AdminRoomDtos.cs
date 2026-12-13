@@ -51,4 +51,7 @@ public class AdminRoomListItemDto
 
     [JsonPropertyName("theme_config")]
     public string? ThemeConfig { get; set; }
+
+    [JsonPropertyName("recommend_config")]
+    public string? RecommendConfig { get; set; }
 }

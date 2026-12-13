@@ -31,6 +31,9 @@ public class Room
     [Column("theme_config")]
     public string? ThemeConfig { get; set; }
 
+    [Column("recommend_config")]
+    public string? RecommendConfig { get; set; }
+
     [Column("sort_order")]
     public int SortOrder { get; set; } = 0;
 

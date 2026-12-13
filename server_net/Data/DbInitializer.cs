@@ -58,6 +58,12 @@ public static class DbInitializer
                 await SeedDefaultThemeConfigsAsync(db, logger);
             }
 
+            if (!await ColumnExistsAsync(db, "rooms", "recommend_config"))
+            {
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE rooms ADD COLUMN recommend_config TEXT");
+                logger.LogInformation("Added rooms.recommend_config column.");
+            }
+
             if (!await IndexExistsAsync(db, "sessions", "ix_sessions_uid"))
             {
                 await db.Database.ExecuteSqlRawAsync("CREATE INDEX ix_sessions_uid ON sessions(uid)");
