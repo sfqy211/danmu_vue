@@ -18,15 +18,17 @@ public class DanmakuController : ControllerBase
     private readonly ProcessManager _pm;
     private readonly BilibiliService _bilibili;
     private readonly LiveStatusService _liveStatus;
+    private readonly ApiResponseCache _apiCache;
     private readonly ILogger<DanmakuController> _logger;
 
-    public DanmakuController(DanmuContext db, DanmakuService service, ProcessManager pm, BilibiliService bilibili, LiveStatusService liveStatus, ILogger<DanmakuController> logger)
+    public DanmakuController(DanmuContext db, DanmakuService service, ProcessManager pm, BilibiliService bilibili, LiveStatusService liveStatus, ApiResponseCache apiCache, ILogger<DanmakuController> logger)
     {
         _db = db;
         _service = service;
         _pm = pm;
         _bilibili = bilibili;
         _liveStatus = liveStatus;
+        _apiCache = apiCache;
         _logger = logger;
     }
 
@@ -87,40 +89,44 @@ public class DanmakuController : ControllerBase
         // Cache Control
         Response.Headers["Cache-Control"] = "public, max-age=60, s-maxage=60";
 
-        var query = _db.Sessions.AsQueryable();
-
-        if (!string.IsNullOrEmpty(userName)) query = query.Where(s => s.UserName == userName);
-        
-        if (!string.IsNullOrEmpty(roomId)) 
+        var cacheKey = $"{userName ?? ""}|{roomId ?? ""}|{startTime?.ToString() ?? ""}|{endTime?.ToString() ?? ""}";
+        var sessions = await _apiCache.GetOrCreateSessionsAsync(cacheKey, async () =>
         {
-            if (long.TryParse(roomId, out long rid))
-            {
-                var realRoomId = await _bilibili.GetRealRoomIdAsync(rid);
-                var realRoomIdStr = realRoomId.ToString();
-                query = query.Where(s => s.RoomId == roomId || s.RoomId == realRoomIdStr);
-            }
-            else
-            {
-                query = query.Where(s => s.RoomId == roomId);
-            }
-        }
-        
-        if (startTime.HasValue) query = query.Where(s => s.StartTime >= startTime);
-        if (endTime.HasValue) query = query.Where(s => s.EndTime <= endTime);
+            var query = _db.Sessions.AsNoTracking().AsQueryable();
 
-        var rawSessions = await query.OrderByDescending(s => s.StartTime)
-            .Select(s => new { s.Id, s.Uid, s.RoomId, s.Title, s.UserName, s.StartTime, s.EndTime,
-                              s.NodeId, s.LiveStartTime, s.ProviderNodes })
-            .ToListAsync();
+            if (!string.IsNullOrEmpty(userName)) query = query.Where(s => s.UserName == userName);
 
-        var sessions = rawSessions
-            .GroupBy(s => new { s.Uid, s.RoomId, s.StartTime })
-            .Select(g => g
-                .OrderByDescending(s => s.EndTime ?? 0)
-                .ThenByDescending(s => s.Id)
-                .First())
-            .OrderByDescending(s => s.StartTime)
-            .ToList();
+            if (!string.IsNullOrEmpty(roomId))
+            {
+                if (long.TryParse(roomId, out long rid))
+                {
+                    var realRoomId = await _bilibili.GetRealRoomIdAsync(rid);
+                    var realRoomIdStr = realRoomId.ToString();
+                    query = query.Where(s => s.RoomId == roomId || s.RoomId == realRoomIdStr);
+                }
+                else
+                {
+                    query = query.Where(s => s.RoomId == roomId);
+                }
+            }
+
+            if (startTime.HasValue) query = query.Where(s => s.StartTime >= startTime);
+            if (endTime.HasValue) query = query.Where(s => s.EndTime <= endTime);
+
+            var rawSessions = await query.OrderByDescending(s => s.StartTime)
+                .Select(s => new { s.Id, s.Uid, s.RoomId, s.Title, s.UserName, s.StartTime, s.EndTime,
+                                  s.NodeId, s.LiveStartTime, s.ProviderNodes })
+                .ToListAsync();
+
+            return rawSessions
+                .GroupBy(s => new { s.Uid, s.RoomId, s.StartTime })
+                .Select(g => g
+                    .OrderByDescending(s => s.EndTime ?? 0)
+                    .ThenByDescending(s => s.Id)
+                    .First())
+                .OrderByDescending(s => s.StartTime)
+                .ToList();
+        });
 
         return Ok(sessions);
     }
@@ -172,8 +178,17 @@ public class DanmakuController : ControllerBase
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary([FromQuery] int id)
     {
-        var session = await _db.Sessions.FindAsync(id);
-        if (session == null) return NotFound(new { error = "未找到该录制分析" });
+        var session = _apiCache.GetSummary(id);
+        if (session == null)
+        {
+            session = await _db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id);
+            if (session == null) return NotFound(new { error = "未找到该录制分析" });
+            _apiCache.SetEndedSummary(id, session);
+        }
+
+        Response.Headers["Cache-Control"] = session.EndTime is > 0
+            ? "public, max-age=86400"
+            : "no-cache";
         return Ok(session);
     }
 
@@ -184,7 +199,10 @@ public class DanmakuController : ControllerBase
         try
         {
             if (query.From > query.To) return BadRequest(new { error = "时间范围无效" });
-            var result = await _service.GetDanmakuPagedAsync(id, page, pageSize, excludeAvatar, excludeWealthLevel, excludeFanMedal, query);
+            var (result, isImmutable) = await _service.GetDanmakuPagedWithMetaAsync(id, page, pageSize, excludeAvatar, excludeWealthLevel, excludeFanMedal, query);
+            Response.Headers["Cache-Control"] = isImmutable
+                ? "public, max-age=86400"
+                : "no-cache";
             return Ok(result);
         }
         catch (Exception ex)
@@ -297,33 +315,34 @@ public class DanmakuController : ControllerBase
     [HttpGet("vups")]
     public async Task<IActionResult> GetVups()
     {
-        var vups = await _db.Rooms
-            .OrderBy(r => r.Name ?? string.Empty)
-            .ThenBy(r => r.Id)
-            .ToListAsync();
-
-        // 录制器已有的房间直接用录制器状态，其余查 LiveStatusService 缓存
-        var recorderLiveRooms = _pm.GetProcesses()
-            .Where(p => p.LiveStatus == 1)
-            .Select(p => p.RoomId)
-            .ToHashSet();
-
-        var results = new List<object>();
-        foreach (var room in vups)
+        var results = await _apiCache.GetOrCreateVupsAsync(async () =>
         {
-            bool isLiving;
-            if (recorderLiveRooms.Contains(room.RoomId))
-            {
-                isLiving = true;
-            }
-            else
-            {
-                var state = await _liveStatus.GetCachedStatusAsync(room.RoomId);
-                isLiving = state?.LiveStatus == 1;
-            }
-            results.Add(MapVup(room, isLiving));
-        }
+            var vups = await _db.Rooms
+                .AsNoTracking()
+                .OrderBy(r => r.Name ?? string.Empty)
+                .ThenBy(r => r.Id)
+                .ToListAsync();
 
+            // 录制器已有的房间直接用录制器状态，其余并行查 LiveStatusService 缓存
+            var recorderLiveRooms = _pm.GetProcesses()
+                .Where(p => p.LiveStatus == 1)
+                .Select(p => p.RoomId)
+                .ToHashSet();
+
+            var tasks = vups.Select(async room =>
+            {
+                if (recorderLiveRooms.Contains(room.RoomId))
+                {
+                    return MapVup(room, true);
+                }
+                var state = await _liveStatus.GetCachedStatusAsync(room.RoomId);
+                return MapVup(room, state?.LiveStatus == 1);
+            });
+
+            return (await Task.WhenAll(tasks)).ToList();
+        });
+
+        Response.Headers["Cache-Control"] = "public, max-age=15";
         return Ok(results);
     }
 

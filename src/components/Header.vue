@@ -211,7 +211,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, provide, ref, onMounted, onUnmounted, watch, type CSSProperties } from 'vue'
+import { computed, defineAsyncComponent, provide, ref, onMounted, onUnmounted, watch, type CSSProperties } from 'vue'
 import { chartThemeKey } from './encore/chartTheme'
 import { useDanmakuStore } from '../stores/danmakuStore'
 import { getChangelog, type ChangelogEntry } from '../api/danmaku'
@@ -235,9 +235,10 @@ import {
   Medal,
   Picture,
 } from '@element-plus/icons-vue'
-import DanmakuStats from './DanmakuStats.vue'
-import RevenueStats from './RevenueStats.vue'
-import TimelineAnalysis from './TimelineAnalysis.vue'
+// 统计与时间轴弹窗依赖重型 ECharts，按需打开弹窗时再加载，移出首屏打包体积
+const DanmakuStats = defineAsyncComponent(() => import('./DanmakuStats.vue'))
+const RevenueStats = defineAsyncComponent(() => import('./RevenueStats.vue'))
+const TimelineAnalysis = defineAsyncComponent(() => import('./TimelineAnalysis.vue'))
 
 const store = useDanmakuStore()
 

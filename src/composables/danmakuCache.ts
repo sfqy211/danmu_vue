@@ -29,6 +29,116 @@ const MAX_CACHED_SESSIONS = 3
 const AUTO_PREFETCH_MAX_TOTAL = 25_000
 const LIVE_CACHE_TTL_MS = 30_000
 
+const IDB_NAME = 'encore_danmaku_cache_v1'
+const IDB_STORE = 'sessions'
+const IDB_MAX_SESSIONS = 5
+const IDB_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+interface PersistedSessionRecord {
+  sessionId: number
+  danmaku: Danmaku[]
+  timeline?: [number, number][]
+  updatedAt: number
+}
+
+let idbOpenPromise: Promise<IDBDatabase | null> | null = null
+
+function openCacheDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  if (idbOpenPromise) return idbOpenPromise
+  idbOpenPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          const store = db.createObjectStore(IDB_STORE, { keyPath: 'sessionId' })
+          store.createIndex('updatedAt', 'updatedAt')
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+  return idbOpenPromise
+}
+
+async function readSessionFromIdb(sessionId: number): Promise<PersistedSessionRecord | null> {
+  const db = await openCacheDb()
+  if (!db) return null
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly')
+      const req = tx.objectStore(IDB_STORE).get(sessionId)
+      req.onsuccess = () => {
+        const record = req.result as PersistedSessionRecord | undefined
+        if (!record || !Array.isArray(record.danmaku) || Date.now() - record.updatedAt > IDB_TTL_MS) {
+          resolve(null)
+          return
+        }
+        resolve(record)
+      }
+      req.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+async function writeSessionToIdb(sessionId: number, danmaku: Danmaku[], timeline?: [number, number][]) {
+  if (danmaku.length > AUTO_PREFETCH_MAX_TOTAL) return
+  const db = await openCacheDb()
+  if (!db) return
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite')
+    const store = tx.objectStore(IDB_STORE)
+    store.put({
+      sessionId,
+      danmaku,
+      timeline,
+      updatedAt: Date.now(),
+    } satisfies PersistedSessionRecord)
+
+    // 按 updatedAt 清理超出 IDB_MAX_SESSIONS 的旧场次
+    const index = store.index('updatedAt')
+    const keysReq = index.getAllKeys()
+    keysReq.onsuccess = () => {
+      const keys = keysReq.result
+      if (keys.length > IDB_MAX_SESSIONS) {
+        const excess = keys.length - IDB_MAX_SESSIONS
+        for (let i = 0; i < excess; i++) {
+          store.delete(keys[i])
+        }
+      }
+    }
+  } catch {
+    // 忽略存储配额或隐私模式异常
+  }
+}
+
+/**
+ * 尝试从浏览器 IndexedDB 恢复已结束历史场次的完整弹幕到内存缓存。
+ */
+export async function hydrateSessionFromIdb(sessionId: number, isLive: boolean): Promise<boolean> {
+  if (isLive) return false
+  const existing = touchEntry(sessionId)
+  if (existing?.full) return true
+  const record = await readSessionFromIdb(sessionId)
+  if (!record) return false
+  const entry = getOrCreateEntry(sessionId, false)
+  entry.full = record.danmaku
+  entry.partialPrefix = record.danmaku
+  entry.total = record.danmaku.length
+  entry.totalPages =
+    record.danmaku.length > 0 ? Math.max(1, Math.ceil(record.danmaku.length / entry.pageSize)) : 0
+  if (record.timeline?.length) entry.timeline = record.timeline
+  entry.prefetchDone = true
+  entry.updatedAt = Date.now()
+  return true
+}
+
 const sessionCache = new Map<number, SessionCacheEntry>()
 
 function touchEntry(sessionId: number): SessionCacheEntry | undefined {
@@ -147,6 +257,7 @@ export function recordSessionPage(
     entry.full = result.danmaku
     entry.partialPrefix = result.danmaku
     entry.prefetchDone = true
+    void writeSessionToIdb(sessionId, result.danmaku, entry.timeline)
   }
 }
 
@@ -402,6 +513,7 @@ export function startSessionBackgroundPrefetch(
           entry.totalPages = accumulated.length > 0 ? Math.max(1, Math.ceil(accumulated.length / entry.pageSize)) : 0
           entry.prefetchDone = true
           entry.updatedAt = Date.now()
+          void writeSessionToIdb(sessionId, accumulated, entry.timeline)
           return
         }
         batchPage++

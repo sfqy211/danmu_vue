@@ -118,6 +118,8 @@ builder.Services.AddDbContext<DanmuContext>(options =>
 });
 
 // Services
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ApiResponseCache>();
 builder.Services.AddSingleton<ProcessManager>();
 builder.Services.AddSingleton<DanmakuService>();
 builder.Services.AddSingleton<SessionDbService>();

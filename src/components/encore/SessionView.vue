@@ -20,7 +20,7 @@
     :songs="songs"
     :cursor="cursor"
     @scrub="scrub"
-    @seek="go"
+    @seek="seekFromTrack"
     @expand="$emit('timeline')"
   />
   <MessageStream
@@ -117,8 +117,12 @@ function scrub(t: number) {
   cursor.value = t
   messages.value?.scrub(t)
 }
+function seekFromTrack(t: number) {
+  cursor.value = t
+  messages.value?.seek(t, false)
+}
 function go(t: number) {
   cursor.value = t
-  messages.value?.seek(t)
+  messages.value?.seek(t, true)
 }
 </script>

@@ -43,8 +43,8 @@
             :key="artist.uid"
             class="artist-row"
             :aria-current="artist.uid === current.uid ? 'true' : undefined"
-            @pointerenter="prefetchStageTheme(artist)"
-            @focus="prefetchStageTheme(artist)"
+            @pointerenter="prefetchArtist(artist)"
+            @focus="prefetchArtist(artist)"
             @click="select(artist.uid)"
           >
             <span class="portrait" :class="{ broadcasting: artist.isLiving }">
@@ -76,6 +76,12 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { ArrowDown, Check, Close, Search } from '@element-plus/icons-vue'
 import type { VupInfo } from '../../api/danmaku'
 import { prefetchStageTheme } from '../../composables/useStageTheme'
+import { prefetchVupSessions } from '../../composables/useVupSessions'
+
+function prefetchArtist(artist: VupInfo) {
+  prefetchStageTheme(artist)
+  prefetchVupSessions(artist)
+}
 
 const props = defineProps<{ artists: VupInfo[]; current: VupInfo }>()
 const emit = defineEmits<{ select: [uid: string] }>()

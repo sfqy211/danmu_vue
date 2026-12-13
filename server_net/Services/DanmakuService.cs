@@ -162,14 +162,23 @@ public class DanmakuService
     public async Task<object> GetDanmakuPagedAsync(int sessionId, int page, int pageSize,
         bool excludeAvatar = false, bool excludeWealthLevel = false, bool excludeFanMedal = false, DanmakuQuery? query = null)
     {
+        var (payload, _) = await GetDanmakuPagedWithMetaAsync(sessionId, page, pageSize, excludeAvatar, excludeWealthLevel, excludeFanMedal, query);
+        return payload;
+    }
+
+    public async Task<(object Payload, bool IsImmutable)> GetDanmakuPagedWithMetaAsync(int sessionId, int page, int pageSize,
+        bool excludeAvatar = false, bool excludeWealthLevel = false, bool excludeFanMedal = false, DanmakuQuery? query = null)
+    {
         using var scope = _scopeFactory.CreateScope();
         var db = GetDb(scope);
-        var session = await db.Sessions.FindAsync(sessionId);
+        var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId);
 
         if (session == null || string.IsNullOrEmpty(session.FilePath))
         {
-            return new { total = 0, list = new List<object>(), page, pageSize, totalPages = 0 };
+            return (new { total = 0, list = new List<object>(), page, pageSize, totalPages = 0 }, false);
         }
+
+        var isImmutable = session.EndTime is > 0 && session.FilePath.StartsWith("sqlite:", StringComparison.Ordinal);
 
         var safePageSize = Math.Max(1, pageSize);
         var safePage = Math.Max(1, page);
@@ -212,7 +221,7 @@ public class DanmakuService
         else
         {
             // 旧 JSONL/XML 归档已全部迁移为 SQLite 场次库，不再兼容读取
-            return new { total = 0, list = new List<object>(), page, pageSize, totalPages = 0 };
+            return (new { total = 0, list = new List<object>(), page, pageSize, totalPages = 0 }, false);
         }
 
         var list = result.Messages
@@ -252,7 +261,7 @@ public class DanmakuService
             })
             .ToList();
 
-        return new
+        return (new
         {
             total = result.Total,
             list,
@@ -261,7 +270,7 @@ public class DanmakuService
             timeline = result.Timeline,
             pageSize = safePageSize,
             totalPages = (int)Math.Ceiling(result.Total / (double)safePageSize)
-        };
+        }, isImmutable);
     }
 
     private static List<DanmakuMessage> FilterDisplayable(List<DanmakuMessage> messages)

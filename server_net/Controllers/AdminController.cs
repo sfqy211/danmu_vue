@@ -29,9 +29,10 @@ public class AdminController : ControllerBase
     private readonly ChangelogService _changelogService;
     private readonly LogService _logService;
     private readonly SessionDbService _sessionDb;
+    private readonly ApiResponseCache _apiCache;
     private readonly string _danmakuDir;
 
-    public AdminController(DanmuContext db, ProcessManager pm, BilibiliService bilibili, DanmakuService danmakuService, BiliAccountService accountService, RedisService redis, LiveStatusService liveStatusService, HealthCheckService healthCheckService, ChangelogService changelogService, LogService logService, SessionDbService sessionDb, ILogger<AdminController> logger)
+    public AdminController(DanmuContext db, ProcessManager pm, BilibiliService bilibili, DanmakuService danmakuService, BiliAccountService accountService, RedisService redis, LiveStatusService liveStatusService, HealthCheckService healthCheckService, ChangelogService changelogService, LogService logService, SessionDbService sessionDb, ApiResponseCache apiCache, ILogger<AdminController> logger)
     {
         _db = db;
         _pm = pm;
@@ -44,6 +45,7 @@ public class AdminController : ControllerBase
         _changelogService = changelogService;
         _logService = logService;
         _sessionDb = sessionDb;
+        _apiCache = apiCache;
         _logger = logger;
         _danmakuDir = Environment.GetEnvironmentVariable("DANMAKU_DIR")
                       ?? Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "../server/data/danmaku"));
@@ -203,6 +205,7 @@ public class AdminController : ControllerBase
 
             // Start Process
             await _pm.StartRecorder(room.RoomId, room.Name);
+            _apiCache.InvalidateVups();
 
             return Ok(new { success = true, realRoomId = realRoomId, name = name });
         }
@@ -224,6 +227,7 @@ public class AdminController : ControllerBase
 
         _db.Rooms.Remove(room);
         await _db.SaveChangesAsync();
+        _apiCache.InvalidateVups();
 
         return Ok(new { success = true });
     }
@@ -255,6 +259,7 @@ public class AdminController : ControllerBase
         // For now, only Remark is explicitly requested.
 
         await _db.SaveChangesAsync();
+        _apiCache.InvalidateVups();
         return Ok(new { success = true });
     }
 
@@ -363,6 +368,7 @@ public class AdminController : ControllerBase
             _logger.LogInformation($"Toggling monitor for {room.Name}: {isEnabled} (ID: {id})");
             
             await _db.SaveChangesAsync();
+            _apiCache.InvalidateVups();
 
             // Perform action based on the NEW state in DB
             if (room.AutoRecord == 0)
@@ -468,6 +474,7 @@ public class AdminController : ControllerBase
 
         _db.Sessions.Add(session);
         await _db.SaveChangesAsync();
+        _apiCache.InvalidateSessions();
 
         return Ok(new { success = true, id = session.Id });
     }
@@ -502,6 +509,8 @@ public class AdminController : ControllerBase
             {
                 return BadRequest(new { error = "XML 解析或转换失败" });
             }
+            _apiCache.InvalidateSessions();
+            _apiCache.InvalidateSummary(session.Id);
 
             return Ok(new
             {
@@ -600,6 +609,10 @@ public class AdminController : ControllerBase
                 }
             }
 
+            _apiCache.InvalidateSessions();
+            _apiCache.InvalidateSummary(id);
+            _apiCache.InvalidateSummary(imported.Id);
+
             return Ok(new
             {
                 success = true,
@@ -683,6 +696,7 @@ public class AdminController : ControllerBase
                 else
                 {
                     successIds.Add(id);
+                    _apiCache.InvalidateSummary(id);
                 }
             }
             catch (Exception ex)
@@ -720,6 +734,8 @@ public class AdminController : ControllerBase
         if (dto.GiftSummaryJson != null) session.GiftSummaryJson = dto.GiftSummaryJson;
 
         await _db.SaveChangesAsync();
+        _apiCache.InvalidateSessions();
+        _apiCache.InvalidateSummary(id);
         return Ok(new { success = true });
     }
 
@@ -735,6 +751,8 @@ public class AdminController : ControllerBase
         _db.SongRequests.RemoveRange(requests);
         _db.Sessions.Remove(session);
         await _db.SaveChangesAsync();
+        _apiCache.InvalidateSessions();
+        _apiCache.InvalidateSummary(id);
 
         if (!string.IsNullOrEmpty(filePath))
         {

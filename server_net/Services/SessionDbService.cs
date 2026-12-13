@@ -39,6 +39,9 @@ public class SessionDbService
     private readonly string _danmakuDir;
     // 活跃录制器持有的连接，按 uid 索引（同一 uid 同一时刻只有一个活跃 session）
     private readonly ConcurrentDictionary<string, SqliteConnection> _openConnections = new();
+    // 已封盘的历史场次无筛选可见弹幕总数缓存：键为 (dbPath, fileLength, lastWriteUtcTicks)
+    private readonly ConcurrentDictionary<string, (long Length, long LastWriteTicks, int Total)> _totalCountCache = new();
+    private const int MaxTotalCountCacheEntries = 256;
 
     public SessionDbService(ILogger<SessionDbService> logger)
     {
@@ -578,24 +581,47 @@ var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource =
                 await using var binReader = await bins.ExecuteReaderAsync();
                 while (await binReader.ReadAsync()) timeline.Add([binReader.GetInt64(0), binReader.GetInt64(1)]);
             }
-            await using var countCmd = conn.CreateCommand();
-            countCmd.Transaction = tx;
-            foreach (var (key, value) in args) countCmd.Parameters.AddWithValue(key, value);
-            var ranks = "";
-            if (query.At is long at)
+            var isUnfiltered = string.IsNullOrEmpty(query.Search)
+                && string.IsNullOrEmpty(query.Author)
+                && string.IsNullOrEmpty(query.AuthorUid)
+                && string.IsNullOrEmpty(query.EventType)
+                && query.From is null
+                && query.To is null;
+
+            int total;
+            int before = 0;
+            bool usedCachedTotal = false;
+
+            if (isUnfiltered && !query.At.HasValue && TryGetCachedTotalCount(dbPath, out var cachedTotal))
             {
-                ranks = ", COUNT(CASE WHEN timestamp < @at OR (timestamp = @at AND id < @row) THEN 1 END)";
-                countCmd.Parameters.AddWithValue("@at", at);
-                countCmd.Parameters.AddWithValue("@row", query.RowId ?? 0);
+                total = cachedTotal;
+                usedCachedTotal = true;
             }
-            countCmd.CommandText = $"SELECT COUNT(*){ranks} FROM danmaku_messages WHERE {where}";
-            int total, before;
-            await using (var count = await countCmd.ExecuteReaderAsync())
+            else
             {
-                await count.ReadAsync();
-                total = count.GetInt32(0);
-                before = query.At.HasValue ? count.GetInt32(1) : 0;
+                await using var countCmd = conn.CreateCommand();
+                countCmd.Transaction = tx;
+                foreach (var (key, value) in args) countCmd.Parameters.AddWithValue(key, value);
+                var ranks = "";
+                if (query.At is long at)
+                {
+                    ranks = ", COUNT(CASE WHEN timestamp < @at OR (timestamp = @at AND id < @row) THEN 1 END)";
+                    countCmd.Parameters.AddWithValue("@at", at);
+                    countCmd.Parameters.AddWithValue("@row", query.RowId ?? 0);
+                }
+                countCmd.CommandText = $"SELECT COUNT(*){ranks} FROM danmaku_messages WHERE {where}";
+                await using (var count = await countCmd.ExecuteReaderAsync())
+                {
+                    await count.ReadAsync();
+                    total = count.GetInt32(0);
+                    before = query.At.HasValue ? count.GetInt32(1) : 0;
+                }
+                if (isUnfiltered)
+                {
+                    CacheTotalCountIfClosed(dbPath, total);
+                }
             }
+            _ = usedCachedTotal;
             var (resolvedPage, index) = query.Locate(page, pageSize, total, before);
 
             await using var selectCmd = conn.CreateCommand();
@@ -687,12 +713,46 @@ var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource =
         return messages;
     }
 
+    private static bool HasActiveWal(string dbPath)
+    {
+        var walPath = dbPath + "-wal";
+        return File.Exists(walPath) && new FileInfo(walPath).Length > 0;
+    }
+
+    private bool TryGetCachedTotalCount(string dbPath, out int total)
+    {
+        total = 0;
+        if (HasActiveWal(dbPath)) return false;
+        if (!_totalCountCache.TryGetValue(dbPath, out var entry)) return false;
+        var info = new FileInfo(dbPath);
+        if (!info.Exists || info.Length != entry.Length || info.LastWriteTimeUtc.Ticks != entry.LastWriteTicks)
+        {
+            _totalCountCache.TryRemove(dbPath, out _);
+            return false;
+        }
+        total = entry.Total;
+        return true;
+    }
+
+    private void CacheTotalCountIfClosed(string dbPath, int total)
+    {
+        if (HasActiveWal(dbPath)) return;
+        var info = new FileInfo(dbPath);
+        if (!info.Exists) return;
+        if (_totalCountCache.Count >= MaxTotalCountCacheEntries)
+        {
+            _totalCountCache.Clear();
+        }
+        _totalCountCache[dbPath] = (info.Length, info.LastWriteTimeUtc.Ticks, total);
+    }
+
     /// <summary>
     /// 删除指定 session 的 .db 文件（管理后台删除 session 时调用）。
     /// </summary>
     public void DeleteDbFile(string sqliteRelativePath)
     {
         var dbPath = ResolveAbsolutePath(sqliteRelativePath);
+        _totalCountCache.TryRemove(dbPath, out _);
         foreach (var suffix in new[] { "", "-wal", "-shm" })
         {
             var path = dbPath + suffix;

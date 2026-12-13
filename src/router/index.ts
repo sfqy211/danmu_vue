@@ -1,8 +1,9 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import MainLayout from '../layouts/MainLayout.vue'
 import HomeView from '../views/HomeView.vue'
-import VupList from '../components/VupList.vue'
-import AdminView from '../views/AdminView.vue'
+
+const VupList = () => import('../components/VupList.vue')
+const AdminView = () => import('../views/AdminView.vue')
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),

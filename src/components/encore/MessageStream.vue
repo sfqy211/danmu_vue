@@ -94,6 +94,7 @@ import { getSessionDanmaku, type Danmaku, type SessionInfo, type MessageQuery } 
 import { useDanmakuStore } from '../../stores/danmakuStore'
 import {
   cancelSessionPrefetch,
+  hydrateSessionFromIdb,
   querySessionDanmakuCache,
   recordSessionPage,
   startSessionBackgroundPrefetch,
@@ -201,7 +202,14 @@ async function load(target = 1, query: MessageQuery = {}) {
   const needTimelineNow = props.needsTimeline && originalTotal.value == null
   const canUseCache = !searching.value
   if (canUseCache) {
-    const cached = querySessionDanmakuCache(props.session.id, target, 200, query)
+    let cached = querySessionDanmakuCache(props.session.id, target, 200, query)
+    if (!cached && !isLiveSession.value) {
+      const hydrated = await hydrateSessionFromIdb(props.session.id, isLiveSession.value)
+      if (seq !== renderSeq) return
+      if (hydrated) {
+        cached = querySessionDanmakuCache(props.session.id, target, 200, query)
+      }
+    }
     if (cached && (!needTimelineNow || cached.timeline?.length)) {
       await applyPageData(cached, query, seq)
       startSessionBackgroundPrefetch(props.session.id, cached.total, isLiveSession.value)
@@ -304,10 +312,10 @@ function byUser(name: string, uid: string) {
   search()
   focusMessages()
 }
-function seek(at: number) {
+function seek(at: number, focus = false) {
   clear()
   load(1, { at })
-  focusMessages()
+  if (focus) focusMessages()
 }
 function showContext(item: Danmaku) {
   context.value = { query: filters.value, page: page.value, item }
@@ -324,7 +332,7 @@ function back() {
 watch(
   () => route.query.at,
   (at) => {
-    if (Number(at) > 0) seek(Number(at))
+    if (Number(at) > 0) seek(Number(at), true)
     else reset()
   },
   { immediate: true },
